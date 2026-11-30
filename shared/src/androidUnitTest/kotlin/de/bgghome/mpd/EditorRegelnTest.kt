@@ -128,4 +128,9 @@ class EditorRegelnTest {
         v.setze(EditStand())
         assertFalse(v.kannZurueck)
     }
+
+    @Test fun geraetefotosNurAlsJpegBearbeitbar() {
+        for (n in listOf("20240501_120000.jpg", "IMG.JPEG", "a.jfif")) assertTrue(n, EditorRegeln.lokalBearbeitbar(n))
+        for (n in listOf("Screenshot.png", "a.heic", "a.webp", "a.gif", "ohne_endung")) assertFalse(n, EditorRegeln.lokalBearbeitbar(n))
+    }
 }

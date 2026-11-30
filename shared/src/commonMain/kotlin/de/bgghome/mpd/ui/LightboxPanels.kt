@@ -104,6 +104,9 @@ internal fun ExifPanel(
     modifier: Modifier,
     /** true = rechte Sidebar: Wegwischen nach rechts statt nach unten. */
     sideways: Boolean = false,
+    /** Vor jedem Schreiben aufgerufen; fuehrt die Aktion aus oder fragt
+     *  erst nach (Foto aus einem anderen Album, s. LightboxScreen). */
+    vorSchreiben: (() -> Unit) -> Unit = { it() },
 ) {
     val density = LocalDensity.current.density
     var exif by remember(photo.file) { mutableStateOf<ExifData?>(null) }
@@ -281,7 +284,7 @@ internal fun ExifPanel(
                     if (!readOnly && !photo.isLocal &&
                         photo.file.lowercase().matches(Regex(".*\\.jpe?g$"))
                     ) {
-                        ExifEditGroup(vm, photo, exif!!, onDone = onDismiss)
+                        ExifEditGroup(vm, photo, exif!!, onDone = onDismiss, vorSchreiben = vorSchreiben)
                     }
                 }
             }
@@ -445,6 +448,7 @@ private fun ExifEditGroup(
     photo: Photo,
     exif: ExifData,
     onDone: () -> Unit,
+    vorSchreiben: (() -> Unit) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     // Theme-Farben fuer Status-Setzungen in Callbacks/Coroutinen hochziehen
@@ -617,7 +621,7 @@ private fun ExifEditGroup(
     Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
         TextButton(
             enabled = !busy,
-            onClick = {
+            onClick = { vorSchreiben {
                 busy = true
                 status = Texte.t(Res.string.status_saving) to cMuted
                 scope.launch {
@@ -638,12 +642,12 @@ private fun ExifEditGroup(
                         busy = false
                     }
                 }
-            },
+            } },
         ) { Text(stringResource(Res.string.common_save), color = MpdBlue) }
 
         TextButton(
             enabled = !busy && stem.trim().isNotEmpty() && stem.trim() != currentStem,
-            onClick = {
+            onClick = { vorSchreiben {
                 busy = true
                 scope.launch {
                     try {
@@ -656,7 +660,7 @@ private fun ExifEditGroup(
                         busy = false
                     }
                 }
-            },
+            } },
         ) { Text(stringResource(Res.string.exif_rename), color = MpdText) }
     }
 

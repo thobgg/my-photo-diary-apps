@@ -183,6 +183,15 @@ object EditorRegeln {
         return Rect(l, t, l + w, t + h)
     }
 
+    /**
+     * Darf ein Geraetefoto bearbeitet werden? Nur JPEG (30.11.2026): Der
+     * Editor auf dem Geraet schreibt JPEG zurueck (LocalPhotoEdit), und
+     * das bearbeitete Bild ist das neue Original — wie auf dem Server,
+     * der seit demselben Tag ebenfalls nur JPEG bearbeitet.
+     */
+    fun lokalBearbeitbar(dateiname: String): Boolean =
+        dateiname.substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg", "jfif")
+
     /** Ist [a] bis auf Rundung gleich [b]? Fuer Tests und den Verlauf. */
     fun gleich(a: Rect?, b: Rect?, eps: Float = 1e-4f): Boolean =
         if (a == null || b == null) a == b

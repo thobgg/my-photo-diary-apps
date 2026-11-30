@@ -746,6 +746,10 @@ open class AppViewModel(val plattform: Plattform) : ViewModel() {
      */
     val editVersions = androidx.compose.runtime.mutableStateMapOf<String, Long>()
 
+    /** Rueckfrage „Foto aus einem anderen Album bearbeiten?" schon
+     *  bestaetigt? Gilt fuer die Sitzung, wie im Web. */
+    var quellBearbeitungBestaetigt = false
+
     /** Index in OpenAlbum.photos, wenn die Lightbox offen ist; sonst null. */
     var lightboxIndex by mutableStateOf<Int?>(null)
         internal set

@@ -297,11 +297,11 @@
     <string name="editor_saturation">Saturation</string>
     <string name="editor_local_hint">This photo is only on the device — saving overwrites the original without a backup copy. On the NAS, MPD creates one first.</string>
     <string name="editor_straighten">Straighten</string>
-    <string name="editor_reset">Restore original</string>
-    <string name="editor_reset_title">Restore original?</string>
-    <string name="editor_reset_body">All saved edits of this photo are discarded and the original is restored from the backup.</string>
-    <string name="status_resetting">Restoring original…</string>
-    <string name="status_reset_done">✓ Original restored</string>
+    <string name="editor_reset">Undo last edit</string>
+    <string name="editor_reset_title">Undo last edit?</string>
+    <string name="editor_reset_body">The photo returns to how it was before the last save.</string>
+    <string name="status_resetting">Undoing…</string>
+    <string name="status_reset_done">✓ Undone</string>
     <string name="status_error">Error</string>
 
     <string name="media_pause">Pause</string>
@@ -334,4 +334,9 @@
     <string name="crop_ratio_1_1">1:1</string>
     <string name="crop_ratio_4_3">4:3</string>
     <string name="crop_ratio_16_9">16:9</string>
+    <string name="lb_source_edit_title">Edit original in source album?</string>
+    <string name="lb_source_edit_body">This photo lives in album “%1$s”. Changes (image, EXIF, rename) affect the original file there — not only this album.</string>
+    <string name="lb_source_edit_hint">This confirmation applies until you sign out.</string>
+    <string name="lb_source_edit_ok">Got it, edit</string>
+    <string name="editor_reset_ok">Undo</string>
 </resources>

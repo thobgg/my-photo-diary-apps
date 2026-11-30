@@ -310,11 +310,11 @@
     <string name="editor_saturation">Sättigung</string>
     <string name="editor_local_hint">Diese Aufnahme liegt nur auf dem Gerät — Speichern überschreibt das Original, ohne Sicherungskopie. Auf der NAS legt MPD vorher eine an.</string>
     <string name="editor_straighten">Geraderichten</string>
-    <string name="editor_reset">Original wiederherstellen</string>
-    <string name="editor_reset_title">Original wiederherstellen?</string>
-    <string name="editor_reset_body">Alle gespeicherten Bearbeitungen dieses Fotos werden verworfen und das Original aus der Sicherung zurueckgeholt.</string>
-    <string name="status_resetting">Stelle Original wieder her…</string>
-    <string name="status_reset_done">✓ Original wiederhergestellt</string>
+    <string name="editor_reset">Letzte Bearbeitung zurücknehmen</string>
+    <string name="editor_reset_title">Letzte Bearbeitung zurücknehmen?</string>
+    <string name="editor_reset_body">Das Foto kehrt zum Stand vor dem letzten Speichern zurück.</string>
+    <string name="status_resetting">Wird zurückgenommen …</string>
+    <string name="status_reset_done">✓ Zurückgenommen</string>
     <string name="status_error">Fehler</string>
 
     <!-- Medien, Karten, PDF, QR -->
@@ -348,4 +348,9 @@
     <string name="crop_ratio_1_1">1:1</string>
     <string name="crop_ratio_4_3">4:3</string>
     <string name="crop_ratio_16_9">16:9</string>
+    <string name="lb_source_edit_title">Originalfoto im Quell-Album bearbeiten?</string>
+    <string name="lb_source_edit_body">Dieses Foto liegt im Album „%1$s“. Änderungen (Bild, EXIF, Umbenennen) wirken auf die Originaldatei dort — nicht nur auf dieses Album.</string>
+    <string name="lb_source_edit_hint">Diese Bestätigung gilt bis zum Abmelden.</string>
+    <string name="lb_source_edit_ok">Verstanden, bearbeiten</string>
+    <string name="editor_reset_ok">Zurücknehmen</string>
 </resources>

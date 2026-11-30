@@ -294,6 +294,7 @@ fun AppViewModel.logout() {
 
 internal fun AppViewModel.vergissKontodaten() {
     albums = null
+    quellBearbeitungBestaetigt = false
     openAlbum = null
     pendingUndoDelete = null
     folderCandidates = null

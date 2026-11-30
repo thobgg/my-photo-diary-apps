@@ -392,7 +392,7 @@ internal fun PhotoEditorOverlay(
                             busy = false
                         }
                     }
-                }) { Text(stringResource(Res.string.restore_btn)) }
+                }) { Text(stringResource(Res.string.editor_reset_ok)) }
             },
             dismissButton = {
                 TextButton(onClick = { resetConfirm = false }) { Text(stringResource(Res.string.common_cancel)) }

@@ -77,6 +77,7 @@ import de.bgghome.mpd.isDeletable
 import de.bgghome.mpd.loadRecycleStatusForSpaces
 import de.bgghome.mpd.meldung
 import de.bgghome.mpd.mitEditStand
+import de.bgghome.mpd.data.EditorRegeln
 
 /**
  * Lightbox (Schritt 1): Wischen zwischen den Fotos eines Albums, stufenloses
@@ -112,6 +113,19 @@ fun LightboxScreen(
 ) {
     var showExif by remember { mutableStateOf(false) }
     var showEditor by remember { mutableStateOf(false) }
+    // Foto aus einem anderen Album: einmal je Sitzung nachfragen, bevor
+    // Pixel, EXIF oder Name geaendert werden — wie das Web
+    // (lightbox-editor.js _confirmSourceEdit). Die Aenderung trifft die
+    // Datei im Quell-Album, nicht nur dieses kuratierte Album.
+    var quellFrage by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+    fun vorSchreiben(photo: Photo?, aktion: () -> Unit) {
+        val offen = vm.openAlbum?.summary
+        val quelle = photo?.album?.takeIf {
+            fromAlbum && offen != null && offen.space == photo.space && offen.name != it
+        }
+        if (quelle == null || vm.quellBearbeitungBestaetigt) aktion()
+        else quellFrage = quelle to aktion
+    }
     // Google-Fotos-Verhalten: Tipp aufs Bild blendet die Kopfleiste um
     var chromeVisible by remember { mutableStateOf(true) }
 
@@ -301,14 +315,16 @@ fun LightboxScreen(
                 val mayEdit = currentPhoto?.let {
                     // Lokal bearbeiten kann nur Android (MediaStore-Schreiben);
                     // am Desktop gibt es fuer PC-Dateien keinen Editor.
-                    (it.isLocal && vm.plattform.hatGeraetefotos) ||
+                    // Gerätefotos nur als JPEG: der Editor auf dem Gerät
+                    // schreibt JPEG (LocalPhotoEdit), wie der Server.
+                    (it.isLocal && vm.plattform.hatGeraetefotos && EditorRegeln.lokalBearbeitbar(it.file)) ||
                         (serverPhoto != null && vm.canCurate(it.space) && it.editableFormat)
                 } == true
                 if (!readOnly && mayEdit) {
                     androidx.compose.foundation.layout.Spacer(
                         Modifier.width(10.dp))
                     LightboxRoundButton(MpdIcons.Pencil, stringResource(Res.string.lb_edit)) {
-                        showEditor = true
+                        vorSchreiben(currentPhoto) { showEditor = true }
                     }
                 }
                 // Wegwerfen gehoert hierher: im Vollbild entscheidet man,
@@ -430,6 +446,7 @@ fun LightboxScreen(
                 currentPhoto?.let {
                     ExifPanel(
                         vm, it, readOnly, onDismiss = { showExif = false },
+                        vorSchreiben = { aktion -> vorSchreiben(it, aktion) },
                         modifier = Modifier
                             .width(420.dp)
                             .fillMaxHeight(),
@@ -450,6 +467,7 @@ fun LightboxScreen(
                 currentPhoto?.let {
                     ExifPanel(
                         vm, it, readOnly, onDismiss = { showExif = false },
+                        vorSchreiben = { aktion -> vorSchreiben(it, aktion) },
                         // Das Blatt geht fast bis oben — es weicht nur dem
                         // Kameraloch aus, und zwar auf dessen echtes Mass
                         // (S25 Ultra: 128 px = 34 dp). displayCutout misst
@@ -507,6 +525,34 @@ fun LightboxScreen(
 
         if (showEditor && currentPhoto != null) {
             PhotoEditorOverlay(vm, currentPhoto, imageLoader, onClose = { showEditor = false })
+        }
+        quellFrage?.let { (quelle, aktion) ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { quellFrage = null },
+                title = { Text(stringResource(Res.string.lb_source_edit_title)) },
+                text = {
+                    androidx.compose.foundation.layout.Column {
+                        Text(stringResource(Res.string.lb_source_edit_body, quelle))
+                        Text(
+                            stringResource(Res.string.lb_source_edit_hint),
+                            color = MpdMuted, fontSize = 13.sp,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = {
+                        vm.quellBearbeitungBestaetigt = true
+                        quellFrage = null
+                        aktion()
+                    }) { Text(stringResource(Res.string.lb_source_edit_ok)) }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = { quellFrage = null }) {
+                        Text(stringResource(Res.string.common_cancel))
+                    }
+                },
+            )
         }
 
         shareMenuFor?.let { p ->
