@@ -297,6 +297,9 @@ data class ExifData(
     val error: String? = null,
     /** Bytes; additiv seit 13.11.2026, aeltere Server lassen es weg. */
     @SerialName("file_size") val fileSize: Long? = null,
+    /** Liegt ein Stand vor der letzten Aenderung daneben (<foto>.bak)?
+     *  null = Server kennt das Feld nicht (vor 3.0.529). */
+    @SerialName("has_backup") val hasBackup: Boolean? = null,
 )
 
 /** Normierter Zuschnitt 0..1 — bezogen aufs Bild NACH Drehung/Spiegelung/

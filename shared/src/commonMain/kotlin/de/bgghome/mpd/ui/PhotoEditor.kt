@@ -57,6 +57,7 @@ import coil3.ImageLoader
 import de.bgghome.mpd.AppViewModel
 import de.bgghome.mpd.api.Photo
 import de.bgghome.mpd.api.editPhoto
+import de.bgghome.mpd.api.exif
 import de.bgghome.mpd.api.resetPhoto
 import de.bgghome.mpd.bumpEditVersion
 import de.bgghome.mpd.data.EditStand
@@ -106,6 +107,16 @@ internal fun PhotoEditorOverlay(
     fun schritt(neu: EditStand) { verlauf.setze(neu); stand = verlauf.aktuell }
 
     var resetConfirm by remember { mutableStateOf(false) }
+    // „Letzte Bearbeitung zuruecknehmen" nur, wenn es einen Stand davor
+    // gibt (has_backup, 30.11.2026). Bis die Antwort da ist: verborgen.
+    // Alter Server ohne das Feld: sichtbar wie bisher.
+    var kannZuruecknehmen by remember { mutableStateOf(false) }
+    LaunchedEffect(photo.space, photo.album, photo.file) {
+        if (photo.isLocal) return@LaunchedEffect
+        kannZuruecknehmen = runCatching {
+            vm.api.exif(vm.baseUrl, photo.space, photo.album, photo.file).hasBackup != false
+        }.getOrDefault(true)
+    }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<Pair<String, Color>?>(null) }
     var vergleichen by remember { mutableStateOf(false) }
@@ -353,7 +364,7 @@ internal fun PhotoEditorOverlay(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 // DELETE /edit holt die .bak zurueck — nur fuer Server-Dateien;
                 // eine Geraete-Aufnahme hat weder das eine noch das andere.
-                if (!photo.isLocal) {
+                if (!photo.isLocal && kannZuruecknehmen) {
                     TextButton(onClick = { resetConfirm = true }, enabled = !busy) {
                         Text(stringResource(Res.string.editor_reset), color = MpdGoldLt, fontSize = 13.sp)
                     }
