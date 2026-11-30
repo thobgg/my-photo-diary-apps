@@ -212,7 +212,7 @@ internal actual fun ExifPickMap(
 
 /** Android: Zustimmung zum Ueberschreiben (MediaStore.createWriteRequest), dann schreiben. */
 @Composable
-internal actual fun LokalesSchreiben(vm: AppViewModel, onClose: () -> Unit) {
+internal actual fun LokalesSchreiben(vm: AppViewModel, imageLoader: coil3.ImageLoader, onClose: () -> Unit) {
     val editContext = LocalContext.current
 
     // Schreiben in eine fremde Mediendatei braucht Androids Zustimmung.
@@ -237,6 +237,14 @@ internal actual fun LokalesSchreiben(vm: AppViewModel, onClose: () -> Unit) {
                 } ?: return@runCatching false
                 true
             }.getOrDefault(false)
+            if (ok) {
+                // Die Datei behaelt ihre content://-Adresse; Coil haette
+                // unter genau diesem Schluessel weiter das alte Bild im
+                // Speicher. Alle Groessen dieser Adresse verwerfen.
+                imageLoader.memoryCache?.let { cache ->
+                    cache.keys.filter { it.key == pending.first }.forEach { cache.remove(it) }
+                }
+            }
             vm.localEditFinished(ok)
             if (ok) onClose()
         } else {

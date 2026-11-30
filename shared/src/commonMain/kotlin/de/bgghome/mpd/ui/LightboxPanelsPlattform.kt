@@ -40,4 +40,4 @@ internal expect fun ZeitWaehlen(initial: String, onDismiss: () -> Unit, onPicked
  * vm.pendingLocalEdit; der Desktop hat keine Geraete-Aufnahmen.
  */
 @Composable
-internal expect fun LokalesSchreiben(vm: AppViewModel, onClose: () -> Unit)
+internal expect fun LokalesSchreiben(vm: AppViewModel, imageLoader: coil3.ImageLoader, onClose: () -> Unit)

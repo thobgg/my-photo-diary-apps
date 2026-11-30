@@ -143,8 +143,9 @@ internal actual fun PhotoPage(
         }
     }
 
-    // Nach einem Server-Edit (Cache-Bust) laedt die Seite komplett neu.
-    val editVersion = vm.editVersions[photo.file]
+    // Nach einem Server-Edit laedt die Seite komplett neu (die Adressen
+    // tragen dann den Bearbeitungsstand, s. MediaActions.mitEditStand).
+    val editVersion = vm.editVersions[de.bgghome.mpd.editKey(photo)]
 
     var stage by remember(photo, editVersion) { mutableStateOf<PageStage>(PageStage.Loading) }
     val wantOriginal = remember(photo, editVersion) { mutableStateOf(false) }

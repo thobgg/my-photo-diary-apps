@@ -76,6 +76,7 @@ import de.bgghome.mpd.explain
 import de.bgghome.mpd.isDeletable
 import de.bgghome.mpd.loadRecycleStatusForSpaces
 import de.bgghome.mpd.meldung
+import de.bgghome.mpd.mitEditStand
 
 /**
  * Lightbox (Schritt 1): Wischen zwischen den Fotos eines Albums, stufenloses
@@ -144,7 +145,9 @@ fun LightboxScreen(
     val pagerState = rememberPagerState(
         initialPage = startIndex.coerceIn(0, (photos.size - 1).coerceAtLeast(0))
     ) { photos.size }
-    val currentPhoto = photos.getOrNull(pagerState.currentPage)
+    // Mit Bearbeitungsstand: nach dem Speichern im Editor eine neue Adresse,
+    // sonst zeigt Coil das alte Bild aus dem Speicher (MediaActions.kt).
+    val currentPhoto = photos.getOrNull(pagerState.currentPage)?.let { vm.mitEditStand(it) }
     val scope = rememberCoroutineScope()
 
     // Google-Fotos-Schliessgeste: das Bild folgt dem Finger nach unten,
@@ -200,7 +203,7 @@ fun LightboxScreen(
                     scaleX = s; scaleY = s
                 },
         ) { page ->
-            PhotoPage(vm, photos[page], imageLoader, pagerState,
+            PhotoPage(vm, vm.mitEditStand(photos[page]), imageLoader, pagerState,
                 onSwipeUp = { showExif = true },
                 onTap = { chromeVisible = !chromeVisible },
                 onDismissDrag = { dy ->

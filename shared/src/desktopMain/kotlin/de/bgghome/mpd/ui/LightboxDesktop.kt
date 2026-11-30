@@ -180,4 +180,4 @@ internal actual fun ZeitWaehlen(initial: String, onDismiss: () -> Unit, onPicked
 }
 
 @Composable
-internal actual fun LokalesSchreiben(vm: AppViewModel, onClose: () -> Unit) {}
+internal actual fun LokalesSchreiben(vm: AppViewModel, imageLoader: coil3.ImageLoader, onClose: () -> Unit) {}

@@ -58,8 +58,60 @@ fun AppViewModel.zeigeErinnerungen(offset: Int = 0) {
 /** Alles, was ueber der Pinnwand liegt, zuklappen. Android haengt den
  *  Geraete-Papierkorb an (Unterklasse). */
 
-fun AppViewModel.bumpEditVersion(file: String) {
-    editVersions[file] = System.currentTimeMillis()
+/** Schluessel fuer [AppViewModel.editVersions]: Bereich, Ordner, Datei.
+ *  Nur der Dateiname reichte nicht — gleiche Namen gibt es in vielen Alben. */
+fun editKey(space: String, album: String, file: String) = "$space/$album/$file"
+
+fun editKey(photo: de.bgghome.mpd.api.Photo) = editKey(photo.space, photo.album, photo.file)
+
+/**
+ * Nach dem Speichern im Foto-Editor: Bearbeitungsstand merken und das
+ * offene Album neu laden.
+ *
+ * Warum beides (30.11.2026, „beim Speichern gab es Probleme"): Coil 3
+ * beachtet die Cache-Angaben des Servers nicht (no-cache + ETag) und
+ * liefert eine bekannte Adresse aus dem Speicher, ohne zu fragen. Die
+ * Album- und Zeitstrahl-Adressen tragen zwar ?v= (Inhaltsstand des
+ * Servers), aber die App haelt nach dem Speichern noch die alten — das
+ * alte Bild blieb stehen. Das Neuladen holt die neuen v-Adressen und die
+ * neuen Masse (der Server traegt Aufloesung und Blurhash ins album.json
+ * ein); der Stand haengt bis dahin und fuer den Zeitstrahl ein e= an,
+ * damit die Adresse sofort eine neue ist.
+ */
+fun AppViewModel.bumpEditVersion(photo: de.bgghome.mpd.api.Photo) {
+    editVersions[editKey(photo)] = System.currentTimeMillis()
+    val album = openAlbum ?: return
+    val gehoertDazu = album.photos.any {
+        it.space == photo.space && it.album == photo.album && it.file == photo.file
+    }
+    // Ungespeicherte Gestaltung nicht verwerfen: dann reicht der Stand.
+    if (gehoertDazu && saveState != SaveState.Unsaved) reloadAlbum()
+}
+
+/** [url] mit dem Bearbeitungsstand dieser Datei, falls es einen gibt.
+ *  Nur fuer Serveradressen (absolut oder relativ). */
+fun AppViewModel.mitEditStand(url: String, space: String, album: String, file: String): String =
+    mitStand(url, editVersions[editKey(space, album, file)])
+
+/** Reine Regel hinter [mitEditStand], getestet in EditStandTest. */
+internal fun mitStand(url: String, stand: Long?): String {
+    if (stand == null) return url
+    // Geraete-Adressen (content://, file:) nicht anfassen; relative
+    // Serverpfade und http(s) bekommen den Stand.
+    if (url.startsWith("content:") || url.startsWith("file:")) return url
+    return url + (if ('?' in url) "&" else "?") + "e=$stand"
+}
+
+/** [photo] mit allen Adressen auf dem Bearbeitungsstand. */
+fun AppViewModel.mitEditStand(photo: de.bgghome.mpd.api.Photo): de.bgghome.mpd.api.Photo {
+    if (photo.isLocal || editVersions[editKey(photo)] == null) return photo
+    fun f(u: String) = mitEditStand(u, photo.space, photo.album, photo.file)
+    return photo.copy(
+        mUrl = f(photo.mUrl),
+        xlUrl = f(photo.xlUrl),
+        fullUrl = photo.fullUrl?.let(::f),
+        originalUrl = f(photo.originalUrl),
+    )
 }
 
 /**

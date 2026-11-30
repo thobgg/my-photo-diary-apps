@@ -84,7 +84,7 @@ internal fun PhotoEditorOverlay(
 ) {
     val scope = rememberCoroutineScope()
     // Geraete-Aufnahme: das Schreiben braucht Androids Zustimmung (MediaStore).
-    LokalesSchreiben(vm, onClose)
+    LokalesSchreiben(vm, imageLoader, onClose)
     val dienste = LocalSystemDienste.current
     val cMuted = MpdMuted // Theme-Read fuer Status-Setzungen in Callbacks
 
@@ -191,7 +191,7 @@ internal fun PhotoEditorOverlay(
                 val backup = vm.api.editPhoto(
                     vm.baseUrl, photo.space, photo.album, photo.file, params,
                 )
-                vm.bumpEditVersion(photo.file)
+                vm.bumpEditVersion(photo)
                 status = (backup?.let { Texte.t(Res.string.status_saved_backup, it) }
                     ?: Texte.t(Res.string.status_saved)) to MpdGreen
                 delay(900)
@@ -410,7 +410,7 @@ internal fun PhotoEditorOverlay(
                     scope.launch {
                         try {
                             vm.api.resetPhoto(vm.baseUrl, photo.space, photo.album, photo.file)
-                            vm.bumpEditVersion(photo.file)
+                            vm.bumpEditVersion(photo)
                             status = Texte.t(Res.string.status_reset_done) to MpdGreen
                             delay(900)
                             onClose()

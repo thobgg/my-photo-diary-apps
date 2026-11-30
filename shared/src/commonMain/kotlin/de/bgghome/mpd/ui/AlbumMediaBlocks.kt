@@ -1,5 +1,6 @@
 package de.bgghome.mpd.ui
 
+import de.bgghome.mpd.mitEditStand
 import de.bgghome.mpd.shared.res.*
 
 import androidx.compose.foundation.background
@@ -117,7 +118,12 @@ internal fun PhotoThumb(
         vm.baseUrl + MpdApi.videoThumbPath(summary.space, elem.sourceAlbum ?: summary.name, file)
     } else {
         val thumbs = elem.thumbnails ?: return
-        vm.baseUrl + if (useXl) thumbs.xl else thumbs.m
+        val summary = vm.openAlbum?.summary
+        val roh = vm.baseUrl + if (useXl) thumbs.xl else thumbs.m
+        // Nach einer Bearbeitung in der Lightbox gleich das neue Bild
+        if (summary != null && elem.file != null) {
+            vm.mitEditStand(roh, summary.space, elem.sourceAlbum ?: summary.name, elem.file)
+        } else roh
     }
 
     Box(

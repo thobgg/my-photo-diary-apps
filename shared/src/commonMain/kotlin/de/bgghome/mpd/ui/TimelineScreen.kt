@@ -1,5 +1,6 @@
 package de.bgghome.mpd.ui
 
+import de.bgghome.mpd.mitEditStand
 import coil3.request.crossfade
 
 import de.bgghome.mpd.api.Photo
@@ -985,9 +986,11 @@ private fun TimelineCell(
                 MpdApi.videoThumbPath(item.space, item.album, item.file)
             } else {
                 val size = if (large) "m" else "sm"
-                (if (large) item.thumbnails?.m else item.thumbnails?.sm)
+                val pfad = (if (large) item.thumbnails?.m else item.thumbnails?.sm)
                     ?.takeIf { it.isNotBlank() }
                     ?: MpdApi.thumbnailPath(item.space, item.album, item.file, size)
+                // Nach einer Bearbeitung in der Lightbox gleich das neue Bild
+                vm.mitEditStand(pfad, item.space, item.album, item.file)
             },
             imageLoader = imageLoader,
             contentDescription = item.file,

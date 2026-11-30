@@ -496,7 +496,7 @@ private fun ExifEditGroup(
     }
 
     fun afterWrite(renamedTo: String?) {
-        vm.bumpEditVersion(photo.file)
+        vm.bumpEditVersion(photo)
         if (renamedTo != null) {
             // Neuer Dateiname: Modell ist ueberholt — Album frisch holen,
             // Panel schliessen (die Lightbox zeigt danach die neue Datei)
