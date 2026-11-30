@@ -25,14 +25,20 @@ suspend fun MpdApi.exif(baseUrl: String, space: String, album: String, file: Str
         decode(ExifData.serializer(), get(photoUrl(baseUrl, space, album, file, "exif")))
     }
 
-/** POST /api/photo/…/edit — destruktiv mit rollendem .bak-Backup.
- *  Liefert den Backup-Namen (Statuszeile wie im Web-Editor). */
+/** POST /api/photo/…/edit — ueberschreibt das Foto, eine .bak davor.
+ *  Liefert den Backup-Namen (Statuszeile wie im Web-Editor).
+ *
+ *  longRunClient (30.11.2026): Der normale Client wartet 10 s; die NAS
+ *  braucht fuer ein grosses JPEG laenger (laden, drehen, neu komprimieren,
+ *  Blurhash). Die App meldete dann „timeout", obwohl der Server fertig
+ *  speicherte — ein zweites Speichern haette die Bearbeitung doppelt
+ *  angewendet. */
 suspend fun MpdApi.editPhoto(
     baseUrl: String, space: String, album: String, file: String,
     params: PhotoEditParams,
 ): String? = withContext(Dispatchers.IO) {
     val body = jsonBody(json.encodeToString(PhotoEditParams.serializer(), params))
-    val text = post(photoUrl(baseUrl, space, album, file, "edit"), body)
+    val text = post(photoUrl(baseUrl, space, album, file, "edit"), body, longRunClient)
     runCatching {
         json.parseToJsonElement(text).jsonObject["backup"]?.jsonPrimitive?.content
     }.getOrNull()
@@ -82,7 +88,7 @@ suspend fun MpdApi.saveExif(
         newStem?.let { put("new_stem", JsonPrimitive(it)) }
     }
     val obj = json.parseToJsonElement(
-        post(photoUrl(baseUrl, space, album, file, "exif"), jsonBody(payload)),
+        post(photoUrl(baseUrl, space, album, file, "exif"), jsonBody(payload), patientClient),
     ).jsonObject
     obj["renamed"]?.jsonPrimitive?.contentOrNull?.takeIf { it != "false" && it.isNotEmpty() }
 }
@@ -90,6 +96,6 @@ suspend fun MpdApi.saveExif(
 /** DELETE /api/photo/…/edit — Original aus dem .bak wiederherstellen. */
 suspend fun MpdApi.resetPhoto(baseUrl: String, space: String, album: String, file: String): Unit =
     withContext(Dispatchers.IO) {
-        delete(photoUrl(baseUrl, space, album, file, "edit"))
+        delete(photoUrl(baseUrl, space, album, file, "edit"), http = longRunClient)
         Unit
     }

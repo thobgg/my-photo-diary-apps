@@ -253,8 +253,8 @@ class MpdApi(private val settings: SettingsStore) {
         run(Request.Builder().url(url).put(body).build())
     internal fun patch(url: HttpUrl, body: RequestBody): String =
         run(Request.Builder().url(url).patch(body).build())
-    internal fun delete(url: HttpUrl, body: RequestBody? = null): String =
-        run(Request.Builder().url(url).delete(body).build())
+    internal fun delete(url: HttpUrl, body: RequestBody? = null, http: OkHttpClient = client): String =
+        run(Request.Builder().url(url).delete(body).build(), http)
 
     internal fun <T> decode(serializer: KSerializer<T>, text: String): T =
         json.decodeFromString(serializer, text)
