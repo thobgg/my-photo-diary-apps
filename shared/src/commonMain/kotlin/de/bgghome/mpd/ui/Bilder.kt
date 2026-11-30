@@ -20,3 +20,6 @@ expect fun Image.zuImageBitmap(): ImageBitmap?
  * gibt es den Unterschied nicht.
  */
 expect fun ImageRequest.Builder.softwareBitmap(): ImageRequest.Builder
+
+/** Compose-Bitmap aus einem ARGB-Feld (Zeile fuer Zeile, [w] × [h]). */
+expect fun pixelBild(w: Int, h: Int, argb: IntArray): ImageBitmap
