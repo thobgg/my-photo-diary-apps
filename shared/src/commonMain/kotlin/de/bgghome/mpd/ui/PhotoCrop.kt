@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.IntSize
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
+import de.bgghome.mpd.data.EditorRegeln
 
 /*
  * Zuschnitt-Editor. Die normierte CropBox bezieht sich aufs Bild NACH
@@ -111,11 +112,11 @@ internal fun cropPreviewBitmap(
     return bmp
 }
 
-private enum class CropHandle { TL, TR, BL, BR, MOVE, NONE }
-
 /**
- * Rahmen-Editor: Ecken ziehen, Innenflaeche verschiebt. [crop] und
- * [onCropChange] arbeiten normiert (0..1) im transformierten Bildraum.
+ * Rahmen-Editor: Ecken und Kanten ziehen, Innenflaeche verschiebt.
+ * [crop] und [onCropChange] arbeiten normiert (0..1) im transformierten
+ * Bildraum. [verhaeltnis] = festes normiertes Seitenverhaeltnis (w/h im
+ * 0..1-Raum, s. EditorRegeln.normiert), null = frei.
  */
 @Composable
 internal fun CropEditor(
@@ -123,47 +124,32 @@ internal fun CropEditor(
     crop: Rect,
     onCropChange: (Rect) -> Unit,
     modifier: Modifier = Modifier,
+    verhaeltnis: Float? = null,
+    onZugEnde: () -> Unit = {},
 ) {
     if (bitmap == null) {
         Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         return
     }
     val density = LocalDensity.current.density
-    val minSizeNorm = 0.05f
 
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val containerW = constraints.maxWidth.toFloat()
         val containerH = constraints.maxHeight.toFloat()
-        val imageAr = bitmap.width.toFloat() / bitmap.height
-        // ContentScale.Fit: Bildrechteck zentriert im Container
-        val fitW: Float
-        val fitH: Float
-        if (containerW / containerH > imageAr) {
-            fitH = containerH
-            fitW = containerH * imageAr
-        } else {
-            fitW = containerW
-            fitH = containerW / imageAr
-        }
-        val imgLeft = (containerW - fitW) / 2
-        val imgTop = (containerH - fitH) / 2
+        val bild = fitRect(containerW, containerH, bitmap.width, bitmap.height)
 
         fun toScreen(r: Rect) = Rect(
-            imgLeft + r.left * fitW, imgTop + r.top * fitH,
-            imgLeft + r.right * fitW, imgTop + r.bottom * fitH,
+            bild.left + r.left * bild.width, bild.top + r.top * bild.height,
+            bild.left + r.right * bild.width, bild.top + r.bottom * bild.height,
         )
 
-        var activeHandle by remember { mutableStateOf(CropHandle.NONE) }
-        // DER RAHMEN LIESS SICH NICHT ZIEHEN (12.09.2026:
-        // „Zuschneiden/croppen in Lightbox geht nicht"). Der Gestenblock
-        // unten hat als Key nur `bitmap`, wird also nicht neu gestartet,
-        // wenn sich der Rahmen aendert — und fing damit den Wert von `crop`
-        // aus dem ERSTEN Durchlauf ein. Jedes Move-Event rechnete vom
-        // Ausgangsrahmen plus einem winzigen Einzel-Delta: der Rahmen zuckte
-        // und sprang zurueck, und weil er beim Oeffnen das ganze Bild ist,
-        // blieb am Ende „keine Aenderungen" stehen. rememberUpdatedState
-        // reicht den jeweils aktuellen Rahmen in die laufende Lambda nach.
+        var griff by remember { mutableStateOf(EditorRegeln.Griff.KEINER) }
+        // Der Gestenblock startet nicht neu, wenn sich der Rahmen aendert;
+        // rememberUpdatedState reicht den aktuellen Rahmen nach (Fix vom
+        // 12.09.2026: sonst rechnete jeder Zug vom Ausgangsrahmen).
         val cropJetzt by rememberUpdatedState(crop)
+        val verhaeltnisJetzt by rememberUpdatedState(verhaeltnis)
+        val zugEnde by rememberUpdatedState(onZugEnde)
 
         Image(
             bitmap = bitmap,
@@ -177,77 +163,80 @@ internal fun CropEditor(
                 .pointerInput(bitmap) {
                     detectDragGestures(
                         onDragStart = { pos ->
-                            val r = toScreen(cropJetzt)
-                            val grab = 28f * density
-                            fun near(p: Offset, x: Float, y: Float) =
-                                abs(p.x - x) < grab && abs(p.y - y) < grab
-                            activeHandle = when {
-                                near(pos, r.left, r.top) -> CropHandle.TL
-                                near(pos, r.right, r.top) -> CropHandle.TR
-                                near(pos, r.left, r.bottom) -> CropHandle.BL
-                                near(pos, r.right, r.bottom) -> CropHandle.BR
-                                r.contains(pos) -> CropHandle.MOVE
-                                else -> CropHandle.NONE
-                            }
+                            griff = greife(toScreen(cropJetzt), pos, 28f * density)
                         },
-                        onDragEnd = { activeHandle = CropHandle.NONE },
-                        onDragCancel = { activeHandle = CropHandle.NONE },
-                    ) { change, dragAmount ->
+                        onDragEnd = { griff = EditorRegeln.Griff.KEINER; zugEnde() },
+                        onDragCancel = { griff = EditorRegeln.Griff.KEINER; zugEnde() },
+                    ) { change, drag ->
+                        if (griff == EditorRegeln.Griff.KEINER) return@detectDragGestures
                         change.consume()
-                        val dx = dragAmount.x / fitW
-                        val dy = dragAmount.y / fitH
-                        var (l, t, r2, b) =
-                            listOf(cropJetzt.left, cropJetzt.top, cropJetzt.right, cropJetzt.bottom)
-                        when (activeHandle) {
-                            CropHandle.TL -> { l += dx; t += dy }
-                            CropHandle.TR -> { r2 += dx; t += dy }
-                            CropHandle.BL -> { l += dx; b += dy }
-                            CropHandle.BR -> { r2 += dx; b += dy }
-                            CropHandle.MOVE -> {
-                                val w = r2 - l
-                                val h = b - t
-                                l = (l + dx).coerceIn(0f, 1f - w)
-                                t = (t + dy).coerceIn(0f, 1f - h)
-                                r2 = l + w
-                                b = t + h
-                            }
-                            CropHandle.NONE -> return@detectDragGestures
-                        }
-                        if (activeHandle != CropHandle.MOVE) {
-                            l = l.coerceIn(0f, r2 - minSizeNorm)
-                            t = t.coerceIn(0f, b - minSizeNorm)
-                            r2 = r2.coerceIn(l + minSizeNorm, 1f)
-                            b = b.coerceIn(t + minSizeNorm, 1f)
-                        }
-                        onCropChange(Rect(l, t, r2, b))
+                        onCropChange(
+                            EditorRegeln.ziehen(
+                                cropJetzt, griff,
+                                drag.x / bild.width, drag.y / bild.height,
+                                verhaeltnisJetzt,
+                            ),
+                        )
                     }
                 },
         ) {
             val r = toScreen(crop)
             val scrim = Color(0x99000000)
             // Abdunkeln ausserhalb des Rahmens
-            drawRect(scrim, Offset(imgLeft, imgTop), Size(fitW, r.top - imgTop))
-            drawRect(scrim, Offset(imgLeft, r.bottom), Size(fitW, imgTop + fitH - r.bottom))
-            drawRect(scrim, Offset(imgLeft, r.top), Size(r.left - imgLeft, r.height))
-            drawRect(scrim, Offset(r.right, r.top), Size(imgLeft + fitW - r.right, r.height))
+            drawRect(scrim, Offset(bild.left, bild.top), Size(bild.width, r.top - bild.top))
+            drawRect(scrim, Offset(bild.left, r.bottom), Size(bild.width, bild.bottom - r.bottom))
+            drawRect(scrim, Offset(bild.left, r.top), Size(r.left - bild.left, r.height))
+            drawRect(scrim, Offset(r.right, r.top), Size(bild.right - r.right, r.height))
             // Rahmen + Drittel-Linien
-            drawRect(
-                Color.White, r.topLeft, r.size,
-                style = Stroke(width = 1.5f * density),
-            )
+            drawRect(Color.White, r.topLeft, r.size, style = Stroke(width = 1.5f * density))
             for (i in 1..2) {
                 val gx = r.left + r.width * i / 3
                 val gy = r.top + r.height * i / 3
                 drawLine(Color(0x66FFFFFF), Offset(gx, r.top), Offset(gx, r.bottom), density)
                 drawLine(Color(0x66FFFFFF), Offset(r.left, gy), Offset(r.right, gy), density)
             }
-            // Eck-Griffe
+            // Griffe: Kreise an den Ecken, Balken mittig an den Kanten
             val hs = 10f * density
             for ((cx, cy) in listOf(
                 r.left to r.top, r.right to r.top, r.left to r.bottom, r.right to r.bottom,
             )) {
                 drawCircle(Color.White, hs / 2, Offset(cx, cy))
             }
+            val bal = 18f * density
+            val dick = 4f * density
+            drawLine(Color.White, Offset(r.center.x - bal / 2, r.top), Offset(r.center.x + bal / 2, r.top), dick)
+            drawLine(Color.White, Offset(r.center.x - bal / 2, r.bottom), Offset(r.center.x + bal / 2, r.bottom), dick)
+            drawLine(Color.White, Offset(r.left, r.center.y - bal / 2), Offset(r.left, r.center.y + bal / 2), dick)
+            drawLine(Color.White, Offset(r.right, r.center.y - bal / 2), Offset(r.right, r.center.y + bal / 2), dick)
         }
     }
+}
+
+/** Welcher Griff liegt unter [pos]? Ecken vor Kanten vor Innenflaeche. */
+private fun greife(r: Rect, pos: Offset, grab: Float): EditorRegeln.Griff {
+    fun nah(x: Float, y: Float) = abs(pos.x - x) < grab && abs(pos.y - y) < grab
+    val inX = pos.x > r.left - grab && pos.x < r.right + grab
+    val inY = pos.y > r.top - grab && pos.y < r.bottom + grab
+    return when {
+        nah(r.left, r.top) -> EditorRegeln.Griff.OL
+        nah(r.right, r.top) -> EditorRegeln.Griff.OR
+        nah(r.left, r.bottom) -> EditorRegeln.Griff.UL
+        nah(r.right, r.bottom) -> EditorRegeln.Griff.UR
+        inY && abs(pos.x - r.left) < grab -> EditorRegeln.Griff.L
+        inY && abs(pos.x - r.right) < grab -> EditorRegeln.Griff.R
+        inX && abs(pos.y - r.top) < grab -> EditorRegeln.Griff.O
+        inX && abs(pos.y - r.bottom) < grab -> EditorRegeln.Griff.U
+        r.contains(pos) -> EditorRegeln.Griff.VERSCHIEBEN
+        else -> EditorRegeln.Griff.KEINER
+    }
+}
+
+/** Rechteck eines mit ContentScale.Fit gezeigten Bildes im Container. */
+internal fun fitRect(containerW: Float, containerH: Float, bildW: Int, bildH: Int): Rect {
+    val ar = bildW.toFloat() / bildH
+    val (w, h) = if (containerW / containerH > ar) (containerH * ar) to containerH
+    else containerW to (containerW / ar)
+    val l = (containerW - w) / 2
+    val t = (containerH - h) / 2
+    return Rect(l, t, l + w, t + h)
 }

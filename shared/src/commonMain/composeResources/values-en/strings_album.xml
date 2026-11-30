@@ -319,8 +319,6 @@
     <string name="pdf_load_failed">PDF could not be loaded</string>
     <string name="pdf_page">Page %1$d</string>
     <string name="qr_description">QR code for the contribute link</string>
-    <string name="crop_load_failed">The image could not be loaded for cropping.</string>
-    <string name="crop_load_failed_reason">The image could not be loaded for cropping (%1$s).</string>
     <string name="vm_album_created_x">Album “%1$s” created.</string>
     <string name="document_text_not_yet">Text file — view it in the browser for now</string>
     <string name="document_text_failed">The text could not be loaded.</string>
@@ -328,4 +326,12 @@
     <string name="pdf_load_failed_reason">PDF could not be loaded (%1$s).</string>
     <string name="document_text_failed_reason">The text could not be loaded (%1$s).</string>
     <string name="media_play_failed">Playback failed (%1$s).</string>
+    <string name="editor_hint">Press and hold the photo to see the original · double-tap a slider name to reset it</string>
+    <string name="editor_load_failed">The photo could not be loaded.</string>
+    <string name="editor_load_failed_reason">The photo could not be loaded (%1$s).</string>
+    <string name="crop_ratio_free">Free</string>
+    <string name="crop_ratio_original">Original</string>
+    <string name="crop_ratio_1_1">1:1</string>
+    <string name="crop_ratio_4_3">4:3</string>
+    <string name="crop_ratio_16_9">16:9</string>
 </resources>

@@ -333,8 +333,6 @@
     <string name="pdf_load_failed">PDF konnte nicht geladen werden</string>
     <string name="pdf_page">Seite %1$d</string>
     <string name="qr_description">QR-Code zum Beisteuern-Link</string>
-    <string name="crop_load_failed">Das Bild ließ sich nicht für den Zuschnitt laden.</string>
-    <string name="crop_load_failed_reason">Das Bild ließ sich nicht für den Zuschnitt laden (%1$s).</string>
     <string name="vm_album_created_x">Album „%1$s" wurde angelegt.</string>
     <string name="document_text_not_yet">Textdatei — vorläufig nur im Browser lesbar</string>
     <string name="document_text_failed">Der Text ließ sich nicht laden.</string>
@@ -342,4 +340,12 @@
     <string name="pdf_load_failed_reason">PDF konnte nicht geladen werden (%1$s).</string>
     <string name="document_text_failed_reason">Der Text ließ sich nicht laden (%1$s).</string>
     <string name="media_play_failed">Abspielen nicht möglich (%1$s).</string>
+    <string name="editor_hint">Bild gedrückt halten zeigt das Original · Doppeltipp auf einen Reglernamen setzt ihn zurück</string>
+    <string name="editor_load_failed">Das Bild ließ sich nicht laden.</string>
+    <string name="editor_load_failed_reason">Das Bild ließ sich nicht laden (%1$s).</string>
+    <string name="crop_ratio_free">Frei</string>
+    <string name="crop_ratio_original">Original</string>
+    <string name="crop_ratio_1_1">1:1</string>
+    <string name="crop_ratio_4_3">4:3</string>
+    <string name="crop_ratio_16_9">16:9</string>
 </resources>
