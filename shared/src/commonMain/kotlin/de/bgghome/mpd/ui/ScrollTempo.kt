@@ -22,8 +22,17 @@ import kotlin.time.TimeSource
  * Sekunde. Der Wert ist eine eigene Festlegung (Google nennt seinen nicht).
  */
 internal class ScrollTempo {
-    var schnell by mutableStateOf(false)
-        private set
+    private var gemessen by mutableStateOf(false)
+    private var gehalten by mutableStateOf(false)
+
+    /** Schnell gescrollt, oder es wird gerade gesprungen (Regler am Rand). */
+    val schnell: Boolean get() = gemessen || gehalten
+
+    /**
+     * Spruenge ueber den Regler laufen nicht ueber die Scroll-Messung; der
+     * Aufrufer meldet sie hier an und wieder ab.
+     */
+    fun halte(an: Boolean) { gehalten = an }
 
     private var seit = TimeSource.Monotonic.markNow()
     private var summePx = 0f
@@ -36,7 +45,7 @@ internal class ScrollTempo {
             val ms = seit.elapsedNow().inWholeMilliseconds
             if (ms >= FENSTER_MS) {
                 val pxJeS = summePx * 1000f / ms
-                schnell = schirmPx > 0 && pxJeS > schirmPx * SCHNELL_SCHIRME_JE_S
+                gemessen = schirmPx > 0 && pxJeS > schirmPx * SCHNELL_SCHIRME_JE_S
                 summePx = 0f
                 seit = TimeSource.Monotonic.markNow()
             }
@@ -46,7 +55,7 @@ internal class ScrollTempo {
 
     internal fun schirmhoehe(px: Int) { schirmPx = px }
     internal fun ruhe() {
-        schnell = false
+        gemessen = false
         summePx = 0f
         seit = TimeSource.Monotonic.markNow()
     }

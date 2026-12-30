@@ -595,7 +595,20 @@ fun TimelineScreen(vm: AppViewModel, imageLoader: ImageLoader) {
                     )
                 }
 
+                // Springen ueber den Regler zaehlt als schneller Flug:
+                // solange gezogen wird (und kurz danach), wird nichts
+                // vorausgeladen — erst am Ziel.
+                var reglerZug by remember { mutableIntStateOf(0) }
+                LaunchedEffect(reglerZug) {
+                    if (reglerZug == 0) return@LaunchedEffect
+                    tempo.halte(true)
+                    // Kein finally: ein neuer Zug bricht diesen Lauf ab
+                    // und soll den Halt nicht kurz loesen.
+                    kotlinx.coroutines.delay(250)
+                    tempo.halte(false)
+                }
                 Scrubber(gridState, layout.indexLabels, tl.marks) { idx ->
+                    reglerZug++
                     scope.launch { gridState.scrollToItem(idx) }
                 }
 
