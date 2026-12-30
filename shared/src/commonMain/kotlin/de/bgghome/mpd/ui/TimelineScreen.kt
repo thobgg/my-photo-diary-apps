@@ -1394,6 +1394,9 @@ private fun MemoriesCarousel(
                         imageLoader = imageLoader,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
+                        placeholder = photo.blurhash?.let { bh ->
+                            remember(bh) { de.bgghome.mpd.util.BlurHash.painter(bh, 24, 24) }
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(1f)

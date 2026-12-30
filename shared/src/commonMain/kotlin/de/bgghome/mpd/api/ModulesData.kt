@@ -159,6 +159,8 @@ data class MemoryPhoto(
     val album: String = "",
     /** Relativer Thumb-Pfad (/api/memories-thumb/…?size=m). */
     @SerialName("thumbnail_url") val thumbnailUrl: String = "",
+    /** Platzhalter, seit Server 30.12.2026; null = alter Server. */
+    val blurhash: String? = null,
     /** Reverse-Geocoding-Ort („Tübingen, DE") — leer ohne GPS/Key. */
     val location: String = "",
     /** „HH:MM" aus Dateiname oder EXIF, null wenn unbekannt (seit 08.09.2026). */

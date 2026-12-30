@@ -48,6 +48,9 @@ data class AlbumSummary(
     val year: Int = 0,
     val thumbnail: String = "",
     @SerialName("thumbnail_crop") val thumbnailCrop: ThumbCrop? = null,
+    /** BlurHash des Titelbilds, seit Server 30.12.2026; null = alter Server
+     *  oder Titelbild ist kein Element des Albums. */
+    @SerialName("thumbnail_blurhash") val thumbnailBlurhash: String? = null,
     @SerialName("photo_count") val photoCount: Int = 0,
     @SerialName("video_count") val videoCount: Int = 0,
 )

@@ -363,6 +363,7 @@ fun MemoriesScreen(vm: AppViewModel, imageLoader: ImageLoader) {
                                             vm, imageLoader, pin,
                                             index = pi + 1, // 1-basiert wie nth-child
                                             url = vm.baseUrl + photo.thumbnailUrl,
+                                            blurhash = photo.blurhash,
                                             // WAS UNTER DEM BILD STEHT
                                             // (13.09.2026: „wie
                                             // entscheidet My Memories, ob
@@ -445,8 +446,12 @@ private fun Polaroid(
     caption: String,
     /** Pinnwand: staerker verdreht, mit Reissnagel. */
     pinnwand: Boolean = false,
+    blurhash: String? = null,
     onClick: () -> Unit,
 ) {
+    val placeholder = blurhash?.let { bh ->
+        remember(bh) { de.bgghome.mpd.util.BlurHash.painter(bh, 24, 24) }
+    }
     // Die Pinnwand haengt die Bilder schiefer — im Web waren es rund vier
     // Grad statt zwei. Die Werte wechseln je Position, damit keine zwei
     // Nachbarn gleich haengen.
@@ -479,6 +484,7 @@ private fun Polaroid(
             imageLoader = imageLoader,
             contentDescription = caption,
             contentScale = ContentScale.Crop,
+            placeholder = placeholder,
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)

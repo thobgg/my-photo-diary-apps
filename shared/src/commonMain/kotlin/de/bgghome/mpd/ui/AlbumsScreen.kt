@@ -330,6 +330,7 @@ private fun AlbumCard(
                 contentDescription = album.title,
                 fallbackScale = if (style.coverFill) ContentScale.Crop else ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
+                blurhash = album.thumbnailBlurhash,
             )
             // 🔍 + ⋮ wie im Web: Ausschnitt und Album-Aktionen am Objekt
             if (canEdit) {

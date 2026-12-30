@@ -86,13 +86,21 @@ fun AlbumCoverImage(
     contentDescription: String?,
     fallbackScale: ContentScale,
     modifier: Modifier = Modifier,
+    blurhash: String? = null,
 ) {
+    // BlurHash als Sofort-Platzhalter wie im Zeitstrahl: ein winziges
+    // Bitmap, kein RenderEffect (die Blur-Unterlage vom 01.09.2026 ist
+    // etwas anderes und bleibt draussen).
+    val placeholder = blurhash?.let { bh ->
+        remember(bh) { de.bgghome.mpd.util.BlurHash.painter(bh, 24, 24) }
+    }
     if (crop == null || crop.w <= 0f || crop.h <= 0f) {
         AsyncImage(
             model = url,
             imageLoader = imageLoader,
             contentDescription = contentDescription,
             contentScale = fallbackScale,
+            placeholder = placeholder,
             modifier = modifier,
         )
         return
@@ -105,6 +113,7 @@ fun AlbumCoverImage(
             imageLoader = imageLoader,
             contentDescription = contentDescription,
             contentScale = ContentScale.FillBounds,
+            placeholder = placeholder,
             modifier = Modifier
                 .size(width = cw / crop.w, height = ch / crop.h)
                 .offset(x = -(cw * crop.x / crop.w), y = -(ch * crop.y / crop.h)),
