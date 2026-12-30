@@ -41,6 +41,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -617,14 +618,18 @@ fun AlbumViewScreen(vm: AppViewModel, album: OpenAlbum, imageLoader: ImageLoader
             // alte Abrufe vor den sichtbaren Kacheln in der Warteschlange
             // (so geschehen mit dem ersten Versuch am 30.12.2026). Die
             // Kachelbilder selbst laden weiter erst beim Erscheinen.
+            val tempo = rememberScrollTempo(
+                scrollt = { listState.isScrollInProgress },
+                schirmPx = { listState.layoutInfo.viewportSize.height },
+            )
             DisposableEffect(blocks, vm.isEditMode) {
                 val laufend = HashMap<String, coil3.request.Disposable>()
                 val job = scope.launch {
                     val versatz = if (vm.isEditMode) 1 else 0
                     androidx.compose.runtime.snapshotFlow {
                         val sichtbar = listState.layoutInfo.visibleItemsInfo
-                        (sichtbar.firstOrNull()?.index ?: 0) to (sichtbar.lastOrNull()?.index ?: 0)
-                    }.collect { (erster, letzter) ->
+                        Triple(sichtbar.firstOrNull()?.index ?: 0, sichtbar.lastOrNull()?.index ?: 0, tempo.schnell)
+                    }.collect { (erster, letzter, schnell) ->
                         val fenster = LinkedHashSet<String>()
                         val voraus = (letzter - versatz + 1)..(letzter - versatz + 3)
                         val zurueck = ((erster - versatz - 2)..(erster - versatz - 1)).reversed()
@@ -639,6 +644,9 @@ fun AlbumViewScreen(vm: AppViewModel, album: OpenAlbum, imageLoader: ImageLoader
                         }
                         val raus = laufend.keys.filter { it !in fenster }
                         raus.forEach { laufend.remove(it)?.dispose() }
+                        // Im Flug nichts Neues anstossen (Google Fotos
+                        // schaltet das Vorausladen dann ebenfalls ab).
+                        if (schnell) return@collect
                         for (url in fenster) {
                             if (url in laufend) continue
                             laufend[url] = imageLoader.enqueue(
@@ -671,7 +679,7 @@ fun AlbumViewScreen(vm: AppViewModel, album: OpenAlbum, imageLoader: ImageLoader
             NoSystemOverscroll {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().rubberBandOverscroll(),
+                modifier = Modifier.fillMaxSize().nestedScroll(tempo.connection).rubberBandOverscroll(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (vm.isEditMode) {
@@ -682,8 +690,8 @@ fun AlbumViewScreen(vm: AppViewModel, album: OpenAlbum, imageLoader: ImageLoader
                 items(blocks, key = { it.key }) { block ->
                     Box(Modifier.width(containerWidth.dp)) {
                         when (block) {
-                            is Block.PhotoRow -> PhotoRowBlock(vm, block, imageLoader, drag, onRemove)
-                            is Block.SinglePhoto -> SinglePhotoBlock(vm, block, imageLoader, drag, onRemove)
+                            is Block.PhotoRow -> PhotoRowBlock(vm, block, imageLoader, drag, onRemove) { tempo.schnell }
+                            is Block.SinglePhoto -> SinglePhotoBlock(vm, block, imageLoader, drag, onRemove) { tempo.schnell }
                             is Block.Generic -> GenericBlock(vm, block.elem, imageLoader, drag, onRemove)
                         }
                     }

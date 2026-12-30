@@ -21,7 +21,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.contentDescription
@@ -57,6 +61,7 @@ internal fun PhotoRowBlock(
     imageLoader: ImageLoader,
     drag: AlbumDragState,
     onRemove: (PdxElement) -> Unit,
+    schnell: () -> Boolean = { false },
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(bottom = GAP.dp),
@@ -70,7 +75,7 @@ internal fun PhotoRowBlock(
                 onDrop = vm::moveElement,
                 modifier = Modifier.width(item.widthDp.dp).height(row.heightDp.dp),
             ) {
-                PhotoThumb(vm, item.elem, imageLoader, Modifier.fillMaxSize(), useXl = false)
+                PhotoThumb(vm, item.elem, imageLoader, Modifier.fillMaxSize(), useXl = false, schnell = schnell)
                 EditElementButtons(vm, item.elem, onRemove)
             }
         }
@@ -84,6 +89,7 @@ internal fun SinglePhotoBlock(
     imageLoader: ImageLoader,
     drag: AlbumDragState,
     onRemove: (PdxElement) -> Unit,
+    schnell: () -> Boolean = { false },
 ) {
     val heightMod = block.heightDp?.let { Modifier.height(it.dp) } ?: Modifier
     DragTileBox(
@@ -93,7 +99,7 @@ internal fun SinglePhotoBlock(
         onDrop = vm::moveElement,
         modifier = Modifier.fillMaxWidth().then(heightMod).padding(bottom = GAP.dp),
     ) {
-        PhotoThumb(vm, block.elem, imageLoader, Modifier.fillMaxSize(), useXl = true)
+        PhotoThumb(vm, block.elem, imageLoader, Modifier.fillMaxSize(), useXl = true, schnell = schnell)
         EditElementButtons(vm, block.elem, onRemove)
     }
 }
@@ -144,6 +150,7 @@ internal fun PhotoThumb(
     imageLoader: ImageLoader,
     modifier: Modifier,
     useXl: Boolean,
+    schnell: () -> Boolean = { false },
 ) {
     val isVideo = elem.type == "video"
     val url = photoThumbUrl(vm, elem, useXl) ?: return
@@ -158,6 +165,15 @@ internal fun PhotoThumb(
         }
     }
     val smallUrl = photoSmallUrl(vm, elem)?.takeIf { it != url }
+    // Beim schnellen Durchscrollen nur das kleine Bild; das Kachelbild
+    // startet, sobald es langsamer wird, und bleibt dann.
+    var scharf by remember(url) { mutableStateOf(smallUrl == null || !schnell()) }
+    if (!scharf) {
+        LaunchedEffect(url) {
+            snapshotFlow { schnell() }.first { !it }
+            scharf = true
+        }
+    }
 
     Box(
         modifier = modifier
@@ -190,14 +206,16 @@ internal fun PhotoThumb(
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        AsyncImage(
-            model = url,
-            imageLoader = imageLoader,
-            contentDescription = elem.file,
-            contentScale = ContentScale.Fit,
-            placeholder = if (smallUrl == null) placeholder else null,
-            modifier = Modifier.fillMaxSize(),
-        )
+        if (scharf) {
+            AsyncImage(
+                model = url,
+                imageLoader = imageLoader,
+                contentDescription = elem.file,
+                contentScale = ContentScale.Fit,
+                placeholder = if (smallUrl == null) placeholder else null,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         if (isVideo) {
             Box(
                 modifier = Modifier
