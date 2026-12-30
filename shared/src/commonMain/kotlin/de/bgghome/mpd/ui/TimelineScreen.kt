@@ -51,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -356,6 +357,70 @@ fun TimelineScreen(vm: AppViewModel, imageLoader: ImageLoader) {
                     layout.groups.asSequence().flatMap { it.second.asSequence() }
                         .associateBy { "${it.space}/${it.album}/${it.file}" }
                 }
+                // Vorausladen: die Kachelbilder eines Bildschirms voraus
+                // und eines halben zurueck, das naechstliegende zuerst, in
+                // der Groesse der Kachel. Was das Fenster verlaesst, wird
+                // abgebrochen; im schnellen Flug wird nichts Neues geholt.
+                val tempo = rememberScrollTempo(
+                    scrollt = { gridState.isScrollInProgress },
+                    schirmPx = { gridState.layoutInfo.viewportSize.height },
+                )
+                val ladeKontext = coil3.compose.LocalPlatformContext.current
+                DisposableEffect(layout, densityLevel) {
+                    val laufend = HashMap<String, coil3.request.Disposable>()
+                    val gruppenGroesse = layout.groups.associate { it.first to it.second.size }
+                    val job = scope.launch {
+                        snapshotFlow {
+                            val sichtbar = gridState.layoutInfo.visibleItemsInfo
+                            // Die schmalste Fotozelle ist die normale
+                            // Kachel (grosse spannen mehrere Spalten).
+                            val zelle = sichtbar
+                                .filter { layout.indexItems.getOrNull(it.index) != null }
+                                .minByOrNull { it.size.width }
+                            listOf(
+                                sichtbar.firstOrNull()?.index ?: 0,
+                                sichtbar.lastOrNull()?.index ?: 0,
+                                zelle?.size?.width ?: 0,
+                                zelle?.size?.height ?: 0,
+                                if (tempo.schnell) 1 else 0,
+                            )
+                        }.distinctUntilChanged().collect { (erster, letzter, breite, hoehe, schnell) ->
+                            val schirm = (letzter - erster + 1).coerceIn(1, 80)
+                            val fenster = LinkedHashSet<String>()
+                            val voraus = (letzter + 1)..(letzter + schirm)
+                            val zurueck = ((erster - schirm / 2)..(erster - 1)).reversed()
+                            for (i in voraus + zurueck) {
+                                val item = layout.indexItems.getOrNull(i) ?: continue
+                                if (item.localUri != null) continue
+                                val large = densityLevel == DENSITY_DAY &&
+                                    (gruppenGroesse[layout.indexLabels[i]] ?: 99) <= 4
+                                // Grosse Kacheln haben ein anderes Mass als
+                                // die gemessene Zelle — die laden beim
+                                // Erscheinen.
+                                if (large) continue
+                                fenster += timelineThumbUrl(vm, item, large = false)
+                            }
+                            val raus = laufend.keys.filter { it !in fenster }
+                            raus.forEach { laufend.remove(it)?.dispose() }
+                            if (schnell == 1 || breite <= 0 || hoehe <= 0) return@collect
+                            for (url in fenster) {
+                                if (url in laufend) continue
+                                laufend[url] = imageLoader.enqueue(
+                                    coil3.request.ImageRequest.Builder(ladeKontext)
+                                        .data(url)
+                                        .size(breite, hoehe)
+                                        .scale(coil3.size.Scale.FILL)
+                                        .build(),
+                                )
+                            }
+                        }
+                    }
+                    onDispose {
+                        job.cancel()
+                        laufend.values.forEach { it.dispose() }
+                    }
+                }
+
                 var dragAdds by remember { mutableStateOf(true) }
                 val dragTouched = remember { mutableSetOf<String>() }
                 fun keyAt(pos: androidx.compose.ui.geometry.Offset): String? =
@@ -369,6 +434,7 @@ fun TimelineScreen(vm: AppViewModel, imageLoader: ImageLoader) {
                     state = gridState,
                     modifier = Modifier
                         .fillMaxSize()
+                        .nestedScroll(tempo.connection)
                         .pointerInput(layout, densityLevel) {
                             detectDragGesturesAfterLongPress(
                                 onDragStart = { pos ->
@@ -927,6 +993,23 @@ private fun CurateAlbumPicker(vm: AppViewModel, onDismiss: () -> Unit) {
 
 
 @OptIn(ExperimentalFoundationApi::class)
+/**
+ * Adresse des Kachelbilds im Zeitstrahl — eine Stelle fuer Kachel und
+ * Vorausladen, damit beide denselben Cache-Eintrag treffen. Geraetefotos
+ * (localUri) haben keine Server-Adresse.
+ */
+private fun timelineThumbUrl(vm: AppViewModel, item: TimelineItem, large: Boolean): String =
+    vm.baseUrl + if (item.type == "video") {
+        MpdApi.videoThumbPath(item.space, item.album, item.file)
+    } else {
+        val size = if (large) "m" else "sm"
+        val pfad = (if (large) item.thumbnails?.m else item.thumbnails?.sm)
+            ?.takeIf { it.isNotBlank() }
+            ?: MpdApi.thumbnailPath(item.space, item.album, item.file, size)
+        // Nach einer Bearbeitung in der Lightbox gleich das neue Bild
+        vm.mitEditStand(pfad, item.space, item.album, item.file)
+    }
+
 @Composable
 private fun TimelineCell(
     vm: AppViewModel,
@@ -982,16 +1065,7 @@ private fun TimelineCell(
         AsyncImage(
             // Geraete-Aufnahmen kommen direkt aus dem MediaStore; Coil
             // erzeugt den Thumb selbst.
-            model = item.localUri ?: vm.baseUrl + if (item.type == "video") {
-                MpdApi.videoThumbPath(item.space, item.album, item.file)
-            } else {
-                val size = if (large) "m" else "sm"
-                val pfad = (if (large) item.thumbnails?.m else item.thumbnails?.sm)
-                    ?.takeIf { it.isNotBlank() }
-                    ?: MpdApi.thumbnailPath(item.space, item.album, item.file, size)
-                // Nach einer Bearbeitung in der Lightbox gleich das neue Bild
-                vm.mitEditStand(pfad, item.space, item.album, item.file)
-            },
+            model = item.localUri ?: timelineThumbUrl(vm, item, large),
             imageLoader = imageLoader,
             contentDescription = item.file,
             contentScale = ContentScale.Crop,
