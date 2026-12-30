@@ -22,6 +22,8 @@ data class SearchResult(
     /** Kontext-Vorschaubild: Dateiname im Albumordner (kann fehlen). */
     @SerialName("context_photo") val contextPhoto: String? = null,
     val thumbnail: String? = null,
+    /** Platzhalter zum Vorschaubild, seit Server 30.12.2026. */
+    val blurhash: String? = null,
     @SerialName("element_id") val elementId: String? = null,
     val style: String? = null,
 )

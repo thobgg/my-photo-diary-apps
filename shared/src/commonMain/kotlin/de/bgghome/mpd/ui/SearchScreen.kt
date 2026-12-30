@@ -220,6 +220,9 @@ private fun SearchResultCard(vm: AppViewModel, r: SearchResult, imageLoader: Ima
                 imageLoader = imageLoader,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                placeholder = r.blurhash?.let { bh ->
+                    remember(bh) { de.bgghome.mpd.util.BlurHash.painter(bh, 24, 24) }
+                },
                 modifier = Modifier
                     .size(56.dp)
                     .clip(RoundedCornerShape(8.dp)),
