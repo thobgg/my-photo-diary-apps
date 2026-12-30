@@ -165,7 +165,7 @@ private const val DENSITY_YEAR = 2
 private const val DENSITY_MONTH_CARDS = 3
 private const val DENSITY_YEAR_CARDS = 4
 
-private class TlLayout(
+internal class TlLayout(
     val groups: List<Pair<String, List<TimelineItem>>>,
     /** Gruppen-Label je Grid-Index (Header wie Zellen) — fuer Chip + Blase. */
     val indexLabels: List<String>,
@@ -173,7 +173,12 @@ private class TlLayout(
     val indexItems: List<TimelineItem?>,
 )
 
-private fun buildLayout(items: List<TimelineItem>, density: Int): TlLayout {
+/**
+ * [kopfzeile] = ueber den Gruppen steht noch eine Zeile im Raster (der
+ * Erinnerungs-Streifen). Sie zaehlt als Rasterindex mit, sonst laufen
+ * Anker, Datums-Chip, Regler und Vorausladen um eins versetzt.
+ */
+internal fun buildLayout(items: List<TimelineItem>, density: Int, kopfzeile: Boolean = false): TlLayout {
     val label: (String) -> String = when (density) {
         DENSITY_DAY -> ::dayLabel
         DENSITY_YEAR -> ::yearLabel
@@ -186,6 +191,9 @@ private fun buildLayout(items: List<TimelineItem>, density: Int): TlLayout {
         val l = label(item.date)
         if (groups.lastOrNull()?.first != l) groups += l to mutableListOf()
         groups.last().second += item
+    }
+    if (kopfzeile && groups.isNotEmpty()) {
+        indexLabels += groups.first().first; indexItems += null
     }
     for ((l, members) in groups) {
         indexLabels += l; indexItems += null // Header
@@ -298,13 +306,16 @@ fun TimelineScreen(vm: AppViewModel, imageLoader: ImageLoader) {
             )
 
             else -> {
+                // Dieselbe Bedingung wie beim Einfuegen des Streifens ins
+                // Raster weiter unten.
+                val hatErinnerungen = vm.memories.data?.years.orEmpty().any { it.photos.isNotEmpty() }
                 val layout = remember(
-                    vm.timelineFeedVersion, densityLevel, vm.timelineUncuratedOnly,
+                    vm.timelineFeedVersion, densityLevel, vm.timelineUncuratedOnly, hatErinnerungen,
                 ) {
                     val items = if (vm.timelineUncuratedOnly) {
                         vm.timelineFeed.filter { !it.referenced }
                     } else vm.timelineFeed
-                    buildLayout(items, densityLevel)
+                    buildLayout(items, densityLevel, kopfzeile = hatErinnerungen)
                 }
 
                 // Anker halten: nach dem Dichtewechsel zum selben Photo scrollen
