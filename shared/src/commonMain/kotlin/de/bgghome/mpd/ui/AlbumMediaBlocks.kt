@@ -123,6 +123,20 @@ internal fun photoThumbUrl(vm: AppViewModel, elem: PdxElement, useXl: Boolean): 
     } else roh
 }
 
+/**
+ * Adresse des kleinen Bilds (400 px) als Zwischenstufe zwischen Platzhalter
+ * und Kachelbild. null = keine Zwischenstufe (Video, alter Server).
+ */
+internal fun photoSmallUrl(vm: AppViewModel, elem: PdxElement): String? {
+    if (elem.type == "video") return null
+    val sm = elem.thumbnails?.sm?.takeIf { it.isNotBlank() } ?: return null
+    val summary = vm.openAlbum?.summary
+    val roh = vm.baseUrl + sm
+    return if (summary != null && elem.file != null) {
+        vm.mitEditStand(roh, summary.space, elem.sourceAlbum ?: summary.name, elem.file)
+    } else roh
+}
+
 @Composable
 internal fun PhotoThumb(
     vm: AppViewModel,
@@ -143,6 +157,7 @@ internal fun PhotoThumb(
             de.bgghome.mpd.util.BlurHash.painter(bh, 32, h)
         }
     }
+    val smallUrl = photoSmallUrl(vm, elem)?.takeIf { it != url }
 
     Box(
         modifier = modifier
@@ -160,12 +175,27 @@ internal fun PhotoThumb(
             },
         contentAlignment = Alignment.Center,
     ) {
+        // Drei Stufen wie bei den grossen Foto-Apps: Platzhalter, kleines
+        // Bild (400 px, rund 22 KB), dann das Kachelbild. Beide Abrufe
+        // starten zugleich; das kleine steht, solange das grosse laedt. Es
+        // bleibt darunter liegen, damit das grosse weich einblendet statt
+        // ueber Schwarz.
+        if (smallUrl != null) {
+            AsyncImage(
+                model = smallUrl,
+                imageLoader = imageLoader,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                placeholder = placeholder,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         AsyncImage(
             model = url,
             imageLoader = imageLoader,
             contentDescription = elem.file,
             contentScale = ContentScale.Fit,
-            placeholder = placeholder,
+            placeholder = if (smallUrl == null) placeholder else null,
             modifier = Modifier.fillMaxSize(),
         )
         if (isVideo) {
