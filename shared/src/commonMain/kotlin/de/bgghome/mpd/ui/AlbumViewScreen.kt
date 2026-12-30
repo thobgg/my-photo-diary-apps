@@ -611,6 +611,51 @@ fun AlbumViewScreen(vm: AppViewModel, album: OpenAlbum, imageLoader: ImageLoader
                 }
             }
 
+            // Vorausladen, nur die kleinen Bilder (400 px): drei Bloecke in
+            // Scrollrichtung voraus und zwei zurueck. Faellt ein Block aus
+            // diesem Fenster, wird sein Abruf abgebrochen — sonst stehen
+            // alte Abrufe vor den sichtbaren Kacheln in der Warteschlange
+            // (so geschehen mit dem ersten Versuch am 30.12.2026). Die
+            // Kachelbilder selbst laden weiter erst beim Erscheinen.
+            DisposableEffect(blocks, vm.isEditMode) {
+                val laufend = HashMap<String, coil3.request.Disposable>()
+                val job = scope.launch {
+                    val versatz = if (vm.isEditMode) 1 else 0
+                    androidx.compose.runtime.snapshotFlow {
+                        val sichtbar = listState.layoutInfo.visibleItemsInfo
+                        (sichtbar.firstOrNull()?.index ?: 0) to (sichtbar.lastOrNull()?.index ?: 0)
+                    }.collect { (erster, letzter) ->
+                        val fenster = LinkedHashSet<String>()
+                        val voraus = (letzter - versatz + 1)..(letzter - versatz + 3)
+                        val zurueck = ((erster - versatz - 2)..(erster - versatz - 1)).reversed()
+                        for (i in voraus + zurueck) {
+                            when (val b = blocks.getOrNull(i) ?: continue) {
+                                is Block.PhotoRow -> b.items.forEach { item ->
+                                    photoSmallUrl(vm, item.elem)?.let { fenster += it }
+                                }
+                                is Block.SinglePhoto -> photoSmallUrl(vm, b.elem)?.let { fenster += it }
+                                is Block.Generic -> Unit
+                            }
+                        }
+                        val raus = laufend.keys.filter { it !in fenster }
+                        raus.forEach { laufend.remove(it)?.dispose() }
+                        for (url in fenster) {
+                            if (url in laufend) continue
+                            laufend[url] = imageLoader.enqueue(
+                                coil3.request.ImageRequest.Builder(tourKontext)
+                                    .data(url)
+                                    .size(coil3.size.Size.ORIGINAL)
+                                    .build(),
+                            )
+                        }
+                    }
+                }
+                onDispose {
+                    job.cancel()
+                    laufend.values.forEach { it.dispose() }
+                }
+            }
+
             // Sprungmarke aus der Suche: zum Block mit dem Treffer-Element
             // scrollen (Block-Keys tragen alle Element-ids).
             LaunchedEffect(blocks, vm.pendingScrollElementId) {
