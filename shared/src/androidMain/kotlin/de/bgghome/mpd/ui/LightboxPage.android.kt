@@ -55,8 +55,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil3.ImageLoader
-import coil3.compose.AsyncImage
-import coil3.request.crossfade
 import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -98,7 +96,8 @@ internal actual fun SystemleistenAusblenden() {
 
 private sealed interface PageStage {
     data object Loading : PageStage
-    data class Ready(val xl: android.graphics.Bitmap) : PageStage
+    /** preview = das Kachelbild steht, das Basisbild (full/xl) laedt noch. */
+    data class Ready(val xl: android.graphics.Bitmap, val preview: Boolean = false) : PageStage
     data class Failed(val message: String) : PageStage
 }
 
@@ -166,7 +165,21 @@ internal actual fun PhotoPage(
     val baseImageUrl =
         if (screenMaxPx > 2048 && photo.fullUrl != null) photo.fullUrl else photo.xlUrl
 
+    // Welches Bitmap gerade in der Zoom-Ansicht liegt (Kachel- oder Basisbild).
+    val shown = remember(photo, editVersion) { arrayOfNulls<android.graphics.Bitmap>(1) }
+
     LaunchedEffect(photo, editVersion) {
+        // Erst das Kachelbild (liegt nach Album oder Zeitstrahl im Cache),
+        // gleich in der Zoom-Ansicht — so greifen Zoomen, Tippen und
+        // Wegziehen sofort. Das Basisbild ersetzt es, sobald es da ist.
+        // Geraetefotos: mUrl ist dieselbe Datei wie das Basisbild.
+        if (!photo.isLocal) launch {
+            val r = imageLoader.execute(
+                ImageRequest.Builder(context).data(photo.mUrl).allowHardware(false).build()
+            )
+            val bmp = ((r as? SuccessResult)?.image as? coil3.BitmapImage)?.bitmap
+            if (bmp != null && stage is PageStage.Loading) stage = PageStage.Ready(bmp, preview = true)
+        }
         val request = ImageRequest.Builder(context)
             .data(baseImageUrl)
             .allowHardware(false) // SSIV braucht ein Software-Bitmap
@@ -209,29 +222,7 @@ internal actual fun PhotoPage(
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when (val s = stage) {
-            // Bis das grosse Bild (full/xl) geladen und dekodiert ist, steht
-            // schon das Kachelbild da — es liegt nach dem Album oder
-            // Zeitstrahl im Coil-Cache. Vorher: nur der Ladekreis, bis
-            // im Mittel 1,35 MB da waren. Der Kreis bleibt darunter fuer den
-            // Fall, dass auch das Kachelbild erst geholt werden muss.
-            PageStage.Loading -> {
-                CircularProgressIndicator()
-                // Geraetefotos: mUrl ist dieselbe Datei wie das Basisbild.
-                if (!photo.isLocal) {
-                    AsyncImage(
-                        model = remember(photo.mUrl) {
-                            ImageRequest.Builder(context)
-                                .data(photo.mUrl)
-                                .crossfade(false)
-                                .build()
-                        },
-                        imageLoader = imageLoader,
-                        contentDescription = null,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            }
+            PageStage.Loading -> CircularProgressIndicator()
 
             is PageStage.Failed -> Text(
                 s.message,
@@ -255,6 +246,7 @@ internal actual fun PhotoPage(
                             maxScale = 6f
                             orientation = SubsamplingScaleImageView.ORIENTATION_0
                             setImage(ImageSource.cachedBitmap(s.xl))
+                            shown[0] = s.xl
                             setOnStateChangedListener(object :
                                 SubsamplingScaleImageView.OnStateChangedListener {
                                 override fun onScaleChanged(newScale: Float, origin: Int) {
@@ -268,8 +260,16 @@ internal actual fun PhotoPage(
                     },
                     update = { view ->
                         gestureEpoch.value // Snapshot-Read: erneuter Lauf nach Gestenende
+                        val touching = view is PagerAwareScaleImageView && view.isTouching
+                        // Kachelbild → Basisbild, nie in einer laufenden Geste
+                        val before = shown[0]
+                        if (before != null && before !== s.xl && !touching && !swapped) {
+                            swapToBase(view, before, s.xl)
+                            shown[0] = s.xl
+                        }
                         val file = originalFile
-                        if (file != null && !swapped && view is PagerAwareScaleImageView && !view.isTouching) {
+                        if (file != null && !swapped && !s.preview && shown[0] === s.xl &&
+                            view is PagerAwareScaleImageView && !view.isTouching) {
                             swapped = true
                             swapToOriginal(view, s.xl, file)
                         }
@@ -303,6 +303,29 @@ internal actual fun PhotoPage(
             }
         }
     }
+}
+
+/**
+ * Ersetzt das Kachelbild durch das Basisbild. Ungezoomt wird einfach neu
+ * eingepasst; gezoomt bleiben Ausschnitt und Massstab erhalten (der
+ * SSIV-Zustand rechnet in Quellpixeln, darum der Faktor).
+ */
+private fun swapToBase(
+    view: SubsamplingScaleImageView,
+    from: android.graphics.Bitmap,
+    to: android.graphics.Bitmap,
+) {
+    val old = view.state
+    val source = ImageSource.cachedBitmap(to)
+    if (old == null || !view.isReady || old.scale <= view.minScale * 1.02f) {
+        view.setImage(source)
+        return
+    }
+    val factor = to.width.toFloat() / from.width
+    view.setImage(
+        source,
+        ImageViewState(old.scale / factor, PointF(old.center.x * factor, old.center.y * factor), old.orientation),
+    )
 }
 
 /**
