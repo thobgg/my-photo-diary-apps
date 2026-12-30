@@ -611,6 +611,45 @@ fun AlbumViewScreen(vm: AppViewModel, album: OpenAlbum, imageLoader: ImageLoader
                 }
             }
 
+            // Vorausladen: die Bilder der naechsten drei Bloecke in
+            // Scrollrichtung (und zwei dahinter) schon holen, bevor sie ins
+            // Bild kommen — sonst beginnt jede Kachel erst beim Erscheinen
+            // zu laden. Das Web tut dasselbe 1200 px voraus (initLazyLoad).
+            // Eine Anfrage ohne Ziel legt das Bild in Coils Cache.
+            LaunchedEffect(blocks, vm.isEditMode) {
+                val geholt = HashSet<String>()
+                val versatz = if (vm.isEditMode) 1 else 0
+                fun hole(url: String?, breiteDp: Float, hoeheDp: Float) {
+                    if (url == null || !geholt.add(url)) return
+                    imageLoader.enqueue(
+                        coil3.request.ImageRequest.Builder(tourKontext)
+                            .data(url)
+                            .size((breiteDp * density).toInt().coerceAtLeast(1), (hoeheDp * density).toInt().coerceAtLeast(1))
+                            .build(),
+                    )
+                }
+                androidx.compose.runtime.snapshotFlow {
+                    val sichtbar = listState.layoutInfo.visibleItemsInfo
+                    (sichtbar.firstOrNull()?.index ?: 0) to (sichtbar.lastOrNull()?.index ?: 0)
+                }.collect { (erster, letzter) ->
+                    val voraus = (letzter - versatz + 1)..(letzter - versatz + 3)
+                    val zurueck = (erster - versatz - 2)..(erster - versatz - 1)
+                    for (i in voraus + zurueck) {
+                        when (val b = blocks.getOrNull(i) ?: continue) {
+                            is Block.PhotoRow -> b.items.forEach {
+                                hole(photoThumbUrl(vm, it.elem, useXl = false), it.widthDp, b.heightDp)
+                            }
+                            is Block.SinglePhoto -> hole(
+                                photoThumbUrl(vm, b.elem, useXl = true),
+                                containerWidth,
+                                b.heightDp ?: (containerWidth / b.elem.aspectRatio),
+                            )
+                            is Block.Generic -> Unit
+                        }
+                    }
+                }
+            }
+
             // Sprungmarke aus der Suche: zum Block mit dem Treffer-Element
             // scrollen (Block-Keys tragen alle Element-ids).
             LaunchedEffect(blocks, vm.pendingScrollElementId) {

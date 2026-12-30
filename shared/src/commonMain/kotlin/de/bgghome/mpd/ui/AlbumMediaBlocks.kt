@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.Alignment
@@ -97,6 +98,31 @@ internal fun SinglePhotoBlock(
     }
 }
 
+/**
+ * Adresse des Kachelbilds — eine Stelle fuer Kachel und Vorausladen, damit
+ * beide denselben Cache-Eintrag treffen. null = nichts zu zeigen.
+ */
+internal fun photoThumbUrl(vm: AppViewModel, elem: PdxElement, useXl: Boolean): String? {
+    // Titelbild eines Videos (05.11.2026: „ein Titelbild, kein black
+    // screen"): Die Album-Antwort traegt auch fuer Videos /api/thumbnail-
+    // Adressen, und die antworten bei Videos mit 415 — die Kachel blieb
+    // schwarz. Das Web faellt auf /api/video-thumb zurueck (album-render.js,
+    // source_album || albumName); der Zeitstrahl nimmt ihn direkt. Hier
+    // genauso, aufgeloest auf den Quellordner bei referenzierten Videos.
+    if (elem.type == "video") {
+        val summary = vm.openAlbum?.summary ?: return null
+        val file = elem.file ?: return null
+        return vm.baseUrl + MpdApi.videoThumbPath(summary.space, elem.sourceAlbum ?: summary.name, file)
+    }
+    val thumbs = elem.thumbnails ?: return null
+    val summary = vm.openAlbum?.summary
+    val roh = vm.baseUrl + if (useXl) thumbs.xl else thumbs.m
+    // Nach einer Bearbeitung in der Lightbox gleich das neue Bild
+    return if (summary != null && elem.file != null) {
+        vm.mitEditStand(roh, summary.space, elem.sourceAlbum ?: summary.name, elem.file)
+    } else roh
+}
+
 @Composable
 internal fun PhotoThumb(
     vm: AppViewModel,
@@ -106,24 +132,16 @@ internal fun PhotoThumb(
     useXl: Boolean,
 ) {
     val isVideo = elem.type == "video"
-    // Titelbild eines Videos (05.11.2026: „ein Titelbild, kein black
-    // screen"): Die Album-Antwort traegt auch fuer Videos /api/thumbnail-
-    // Adressen, und die antworten bei Videos mit 415 — die Kachel blieb
-    // schwarz. Das Web faellt auf /api/video-thumb zurueck (album-render.js,
-    // source_album || albumName); der Zeitstrahl nimmt ihn direkt. Hier
-    // genauso, aufgeloest auf den Quellordner bei referenzierten Videos.
-    val url = if (isVideo) {
-        val summary = vm.openAlbum?.summary ?: return
-        val file = elem.file ?: return
-        vm.baseUrl + MpdApi.videoThumbPath(summary.space, elem.sourceAlbum ?: summary.name, file)
-    } else {
-        val thumbs = elem.thumbnails ?: return
-        val summary = vm.openAlbum?.summary
-        val roh = vm.baseUrl + if (useXl) thumbs.xl else thumbs.m
-        // Nach einer Bearbeitung in der Lightbox gleich das neue Bild
-        if (summary != null && elem.file != null) {
-            vm.mitEditStand(roh, summary.space, elem.sourceAlbum ?: summary.name, elem.file)
-        } else roh
+    val url = photoThumbUrl(vm, elem, useXl) ?: return
+    // BlurHash als Sofort-Platzhalter wie im Zeitstrahl und im Web: die
+    // Kachel hat Farbe, bis das Bild da ist. Im Seitenverhaeltnis des Fotos,
+    // damit er die Kachel fuellt.
+    val placeholder = elem.blurhash?.let { bh ->
+        val ar = elem.aspectRatio
+        remember(bh, ar) {
+            val h = (32f / ar).toInt().coerceIn(8, 96)
+            de.bgghome.mpd.util.BlurHash.painter(bh, 32, h)
+        }
     }
 
     Box(
@@ -147,6 +165,7 @@ internal fun PhotoThumb(
             imageLoader = imageLoader,
             contentDescription = elem.file,
             contentScale = ContentScale.Fit,
+            placeholder = placeholder,
             modifier = Modifier.fillMaxSize(),
         )
         if (isVideo) {
