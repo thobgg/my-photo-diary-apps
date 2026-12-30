@@ -55,6 +55,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil3.ImageLoader
+import coil3.compose.AsyncImage
+import coil3.request.crossfade
 import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -207,7 +209,29 @@ internal actual fun PhotoPage(
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when (val s = stage) {
-            PageStage.Loading -> CircularProgressIndicator()
+            // Bis das grosse Bild (full/xl) geladen und dekodiert ist, steht
+            // schon das Kachelbild da — es liegt nach dem Album oder
+            // Zeitstrahl im Coil-Cache. Vorher: nur der Ladekreis, bis
+            // im Mittel 1,35 MB da waren. Der Kreis bleibt darunter fuer den
+            // Fall, dass auch das Kachelbild erst geholt werden muss.
+            PageStage.Loading -> {
+                CircularProgressIndicator()
+                // Geraetefotos: mUrl ist dieselbe Datei wie das Basisbild.
+                if (!photo.isLocal) {
+                    AsyncImage(
+                        model = remember(photo.mUrl) {
+                            ImageRequest.Builder(context)
+                                .data(photo.mUrl)
+                                .crossfade(false)
+                                .build()
+                        },
+                        imageLoader = imageLoader,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
 
             is PageStage.Failed -> Text(
                 s.message,
