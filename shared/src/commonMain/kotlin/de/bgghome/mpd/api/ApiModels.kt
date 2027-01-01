@@ -385,6 +385,13 @@ data class TimelineResponse(
     /** Treffer NACH den Filtern, VOR dem Cursor — die Zahl fuer Zaehler. */
     val total: Int = 0,
     @SerialName("next_cursor") val nextCursor: String? = null,
+    /**
+     * Marke ueber den GANZEN Zeitstrahl der Abfrage (Server ab 01/2027):
+     * jede Seite eines Durchgangs nennt dieselbe. Wechselt sie zwischen
+     * zwei Seiten, hat sich der Bestand waehrend des Blaetterns geaendert.
+     * null = aelterer Server.
+     */
+    val stand: String? = null,
 )
 
 @Serializable

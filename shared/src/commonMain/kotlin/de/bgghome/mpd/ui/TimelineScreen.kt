@@ -243,7 +243,13 @@ fun TimelineScreen(vm: AppViewModel, imageLoader: ImageLoader) {
         // — ein einziger Netzaussetzer unterwegs legte den Zeitstrahl bis
         // zum App-Neustart still („nach App-Neustart dann auch
         // wieder die Timeline"), waehrend die Alben weiterliefen.
-        if (vm.timelineItems.isEmpty()) vm.loadTimeline()
+        //
+        // Seit 01/2027 mit Nachfrage: Ein leerer Zeitstrahl kommt zuerst
+        // aus der Ablage, ein vollstaendiger wird mit einem Abruf
+        // geprueft (loadTimeline). Vorher lud die App nur, wenn die Liste
+        // leer war — was andere inzwischen hochgeladen hatten, erschien
+        // bis zum Neustart der App nicht.
+        vm.loadTimeline(nachfragen = true)
         // Die Albenliste beantwortet „liegt in einem Albumordner?" — ohne
         // sie gilt jede Server-Datei als geschuetzt, dann waere Loeschen
         // grundlos gesperrt.
@@ -686,7 +692,7 @@ fun TimelineScreen(vm: AppViewModel, imageLoader: ImageLoader) {
                     )
                 }
 
-                // Teilstand geladen, aber der Rest fehlt: Hinweis statt Stille.
+                // Es steht etwas da, aber der letzte Abruf ist gescheitert: Hinweis statt Stille.
                 if (vm.timelineError != null && vm.timelineFeed.isNotEmpty()) {
                     Row(
                         Modifier
@@ -694,12 +700,21 @@ fun TimelineScreen(vm: AppViewModel, imageLoader: ImageLoader) {
                             .padding(8.dp)
                             .clip(RoundedCornerShape(16.dp))
                             .background(Color(0xEE3A1F1F))
-                            .clickable { vm.loadTimeline() }
+                            // Mit Nachfrage: Steht ein gemerkter, vollstaendiger
+                            // Stand da, gibt es nichts weiterzuladen — dann ist
+                            // „erneut versuchen" die Frage an den Server.
+                            .clickable { vm.loadTimeline(nachfragen = true) }
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            stringResource(Res.string.timeline_partial),
+                            // Zwei Lagen, zwei Texte: ein Teilstand (der Rest
+                            // fehlt) oder der vollstaendige Stand vom letzten
+                            // Mal, den der Server gerade nicht bestaetigen kann.
+                            stringResource(
+                                if (vm.timelineVollstaendig) Res.string.timeline_stale
+                                else Res.string.timeline_partial,
+                            ),
                             color = Color.White, fontSize = 13.sp,
                         )
                         Text(

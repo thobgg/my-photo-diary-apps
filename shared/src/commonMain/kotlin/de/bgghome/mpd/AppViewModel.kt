@@ -531,7 +531,30 @@ open class AppViewModel(val plattform: Plattform) : ViewModel() {
         internal set
     internal var timelineCursor: String? = null
     internal var timelineEnd = false
+    /** Steht der Zeitstrahl ganz da (geladen oder aus der Ablage)? */
+    val timelineVollstaendig: Boolean get() = timelineEnd
     internal var timelineJob: Job? = null
+
+    /**
+     * ETag der ersten Seite zu dem Stand, der in [timelineItems] steht.
+     * Nur gesetzt, wenn der Zeitstrahl VOLLSTAENDIG geladen ist und der
+     * Server eine Standmarke kennt (ab 01/2027) — dann laesst sich mit
+     * einem Abruf fragen, ob er noch stimmt. null = nicht fragbar
+     * (aelterer Server, Teilstand, nichts geladen).
+     */
+    internal var timelineEtag: String? = null
+
+    /** Zum laufenden (oder unterbrochenen) Ladelauf: ETag und Standmarke
+     *  der ersten Seite, und ob alle Seiten seither dieselbe Marke
+     *  nannten. */
+    internal var timelineLadeEtag: String? = null
+    internal var timelineLadeStand: String? = null
+    internal var timelineLadeEinheitlich = false
+
+    /** Der zuletzt geladene Zeitstrahl als wegwerfbare Datei. */
+    internal val zeitstrahlAblage by lazy {
+        de.bgghome.mpd.data.ZeitstrahlAblage(plattform.cacheOrdner, api.json)
+    }
 
     /** Zaehlt die Neuberechnungen des Stroms; eine Rechnung im Hintergrund
      *  uebernimmt ihr Ergebnis nur, wenn sie noch die juengste ist

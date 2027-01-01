@@ -4,6 +4,7 @@ import de.bgghome.mpd.shared.res.*
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Request
 
 // Zeitstrahl und Durchlauf (/api/timeline, /api/durchlauf, unassigned).
 // Erweiterungen von MpdApi, herausgeloest aus MpdApi.kt (13.11.2026).
@@ -45,6 +46,34 @@ suspend fun MpdApi.timeline(baseUrl: String, cursor: String?, limit: Int = 200):
             TimelineResponse.serializer(),
             get(api(baseUrl, "timeline", query = mapOf("limit" to limit.toString(), "cursor" to cursor))),
         )
+    }
+
+/** Eine Seite samt dem ETag, den der Server dazu nennt (null = aelterer
+ *  Server ohne Standmarke). */
+class TimelineSeite(val antwort: TimelineResponse, val etag: String?)
+
+/**
+ * Die ERSTE Seite des Zeitstrahls, mit Nachfrage: Ist [etag] der ETag, den
+ * der Server zuletzt zu dieser Seite genannt hat, und hat sich seither im
+ * ganzen Zeitstrahl nichts geaendert, antwortet er mit 304 — dann null.
+ *
+ * Der ETag haengt beim Server an einer Marke ueber ALLE Seiten (siehe
+ * `stand` in [TimelineResponse]); ein 304 hier heisst also: Der gemerkte
+ * Zeitstrahl stimmt noch ganz, nicht nur sein Anfang. [limit] muss
+ * dasselbe sein wie beim Laden, sonst passt der ETag nicht zur Adresse.
+ */
+suspend fun MpdApi.timelineWennGeaendert(baseUrl: String, etag: String?, limit: Int = 200): TimelineSeite? =
+    withContext(Dispatchers.IO) {
+        val builder = Request.Builder()
+            .url(api(baseUrl, "timeline", query = mapOf("limit" to limit.toString(), "cursor" to null)))
+        if (etag != null) builder.header("If-None-Match", etag)
+        val request = builder.build()
+        client.newCall(request).execute().use { response ->
+            if (response.code == 304) return@withContext null
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) fail(response.code, text, request)
+            TimelineSeite(decode(TimelineResponse.serializer(), text), response.header("ETag"))
+        }
     }
 
 /** GET …/unassigned-photos: Ordnerdateien, die noch in keinem Element

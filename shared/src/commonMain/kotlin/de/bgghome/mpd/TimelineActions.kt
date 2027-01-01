@@ -12,9 +12,11 @@ import de.bgghome.mpd.api.MpdHttpException
 import de.bgghome.mpd.api.WhoAmI
 import de.bgghome.mpd.state.moduleLockedText
 import de.bgghome.mpd.state.serverUnreachable
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.IOException
 import de.bgghome.mpd.api.deleteFile
@@ -22,6 +24,7 @@ import de.bgghome.mpd.api.durchlaufTotal
 import de.bgghome.mpd.api.importFile
 import de.bgghome.mpd.api.recycleStatus
 import de.bgghome.mpd.api.timeline
+import de.bgghome.mpd.api.timelineWennGeaendert
 
 // Zeitstrahl: Laden, Geraetefotos, Kuratieren (Auswahl, Einsortieren, Loeschen), Backup.
 // Erweiterungen von AppViewModel, herausgeloest aus AppViewModel.kt (13.11.2026).
@@ -393,7 +396,42 @@ fun AppViewModel.loadDurchlaufCount(who: WhoAmI? = (state as? AppState.LoggedIn)
     }
 }
 
-fun AppViewModel.loadTimeline(refresh: Boolean = false) {
+/** Seitengroesse beim Laden. Der gemerkte ETag gehoert zur Adresse der
+ *  ersten Seite — und die enthaelt das limit. */
+private const val ZEITSTRAHL_SEITE = 500
+
+/** Ein Wiederholungsversuch je Abruf (11.09.2026 unterwegs: „die Timeline
+ *  war instabil, da kam mal Server nicht erreichbar"). Der Zeitstrahl holt
+ *  bei 17.500 Dateien rund 36 Seiten am Stueck — ueber Mobilfunk genuegte
+ *  bisher EIN Aussetzer, und der ganze Lauf war verloren, auch die 35
+ *  gelungenen. */
+private suspend fun <T> einmalWiederholen(abruf: suspend () -> T): T =
+    try {
+        abruf()
+    } catch (e: IOException) {
+        delay(1500)
+        abruf()
+    }
+
+/**
+ * Den Zeitstrahl laden.
+ *
+ * @param refresh alles verwerfen und von vorn — nach jedem eigenen
+ *   Schreibvorgang.
+ * @param nachfragen beim Betreten des Zeitstrahls (01/2027): Ist nichts im
+ *   Speicher, kommt zuerst der zuletzt gemerkte Stand aus der Ablage —
+ *   sofort, ohne Netz. Danach (und ebenso, wenn schon ein vollstaendiger
+ *   Stand im Speicher steht) fragt EIN Abruf den Server, ob er noch
+ *   stimmt. Nur wenn nicht, wird neu geladen; der alte Stand bleibt
+ *   solange stehen. Ohne `nachfragen` (Scrollen ans Ende, „erneut
+ *   versuchen" bei einem Teilstand) kostet ein vollstaendiger Zeitstrahl
+ *   keinen Abruf.
+ *
+ * An einem Server ohne Standmarke (vor 01/2027) nennt keine Antwort einen
+ * ETag; dann wird nichts gemerkt und nichts gefragt, alles laeuft wie
+ * bisher.
+ */
+fun AppViewModel.loadTimeline(refresh: Boolean = false, nachfragen: Boolean = false) {
     if (refresh) {
         // Jedes Loeschen, Einsortieren und Sichern laeuft hier durch —
         // der guenstigste Ort, die Zahl im Kopf nachzuziehen.
@@ -407,32 +445,24 @@ fun AppViewModel.loadTimeline(refresh: Boolean = false) {
         timelineItems.clear()
         timelineCursor = null
         timelineEnd = false
+        timelineEtag = null
         timelineError = null
     } else if (timelineJob?.isActive == true) {
         return
     }
-    if (timelineEnd) return
+    if (timelineEnd && !(nachfragen && timelineEtag != null)) return
+    val konto = (state as? AppState.LoggedIn)?.who?.user
     timelineJob = viewModelScope.launch {
         timelineLoading = true
         try {
-            do {
-                // Ein Wiederholungsversuch je Seite (11.09.2026
-                // unterwegs: „die Timeline war instabil, da kam mal
-                // Server nicht erreichbar"). Der Zeitstrahl holt bei
-                // 17.500 Dateien rund 36 Seiten am Stueck — ueber
-                // Mobilfunk genuegte bisher EIN Aussetzer, und der
-                // ganze Lauf war verloren, auch die 35 gelungenen.
-                val page = try {
-                    api.timeline(baseUrl, timelineCursor, limit = 500)
-                } catch (e: IOException) {
-                    delay(1500)
-                    api.timeline(baseUrl, timelineCursor, limit = 500)
-                }
-                timelineItems.addAll(page.items)
-                timelineCursor = page.nextCursor
-                timelineEnd = page.nextCursor == null
-                rebuildTimelineFeedImHintergrund()
-            } while (!timelineEnd)
+            if (nachfragen && konto != null && timelineItems.isEmpty() && timelineCursor == null) {
+                zeigeGemerktenZeitstrahl(konto)
+            }
+            if (timelineEnd) {
+                frageObZeitstrahlNochStimmt(konto)
+            } else {
+                ladeZeitstrahlSeitenweise(konto)
+            }
             timelineError = null
         } catch (e: MpdHttpException) {
             timelineError = if (e.code == 403) {
@@ -442,6 +472,8 @@ fun AppViewModel.loadTimeline(refresh: Boolean = false) {
             // Der Teilstand BLEIBT stehen: timelineCursor zeigt auf die
             // letzte gelungene Seite, timelineEnd ist false — ein
             // spaeterer Aufruf macht genau dort weiter, statt von vorn.
+            // Ebenso bleibt ein gemerkter Stand stehen, wenn die
+            // Nachfrage den Server nicht erreicht.
             timelineError = serverUnreachable(e)
         } finally {
             // Ein abgebrochener Lauf darf den Nachfolger nicht auf
@@ -453,6 +485,89 @@ fun AppViewModel.loadTimeline(refresh: Boolean = false) {
             }
         }
     }
+}
+
+/** Schritt 1: der Stand vom letzten Mal, aus der Ablage. */
+private suspend fun AppViewModel.zeigeGemerktenZeitstrahl(konto: String) {
+    val base = baseUrl
+    val gemerkt = withContext(Dispatchers.IO) { zeitstrahlAblage.lesen(base, konto) } ?: return
+    if (timelineItems.isNotEmpty()) return
+    timelineItems.addAll(gemerkt.items)
+    timelineEtag = gemerkt.etag
+    timelineEnd = true
+    rebuildTimelineFeedImHintergrund()
+}
+
+/**
+ * Schritt 2: Im Speicher steht ein vollstaendiger Zeitstrahl samt ETag.
+ * Ein Abruf — 304 heisst fertig. Sonst bringt die Antwort schon die erste
+ * Seite des neuen Stands mit; der Rest wird dazugeholt und ERST DANN
+ * getauscht. Bricht das ab, steht weiter der alte Stand da.
+ */
+private suspend fun AppViewModel.frageObZeitstrahlNochStimmt(konto: String?) {
+    val etag = timelineEtag ?: return
+    val erste = einmalWiederholen {
+        api.timelineWennGeaendert(baseUrl, etag, limit = ZEITSTRAHL_SEITE)
+    } ?: return
+    val neu = ArrayList<de.bgghome.mpd.api.TimelineItem>(timelineItems.size + ZEITSTRAHL_SEITE)
+    var einheitlich = erste.antwort.stand != null
+    var seite = erste.antwort
+    while (true) {
+        neu.addAll(seite.items)
+        val cursor = seite.nextCursor ?: break
+        seite = einmalWiederholen { api.timeline(baseUrl, cursor, limit = ZEITSTRAHL_SEITE) }
+        if (seite.stand != erste.antwort.stand) einheitlich = false
+    }
+    timelineItems.clear()
+    timelineItems.addAll(neu)
+    timelineCursor = null
+    timelineEnd = true
+    timelineEtag = erste.etag
+    rebuildTimelineFeedImHintergrund()
+    // Von aussen geaendert heisst oft auch: Der Durchlauf hat sich geaendert.
+    loadDurchlaufCount()
+    merkeZeitstrahl(konto, erste.etag, einheitlich)
+}
+
+/** Schritt 3, wie seit jeher: Seite fuer Seite in die Liste, jede Seite
+ *  sofort sichtbar. Setzt nach einem Abbruch beim Cursor wieder auf. */
+private suspend fun AppViewModel.ladeZeitstrahlSeitenweise(konto: String?) {
+    do {
+        val cursor = timelineCursor
+        val page = if (cursor == null) {
+            // Die erste Seite ueber den Weg, der auch den ETag nennt. Ohne
+            // If-None-Match gibt es kein 304.
+            val erste = einmalWiederholen {
+                api.timelineWennGeaendert(baseUrl, null, limit = ZEITSTRAHL_SEITE)
+            } ?: throw IOException("304 ohne Nachfrage")
+            timelineLadeEtag = erste.etag
+            timelineLadeStand = erste.antwort.stand
+            timelineLadeEinheitlich = erste.antwort.stand != null
+            erste.antwort
+        } else {
+            einmalWiederholen { api.timeline(baseUrl, cursor, limit = ZEITSTRAHL_SEITE) }.also {
+                if (it.stand != timelineLadeStand) timelineLadeEinheitlich = false
+            }
+        }
+        timelineItems.addAll(page.items)
+        timelineCursor = page.nextCursor
+        timelineEnd = page.nextCursor == null
+        rebuildTimelineFeedImHintergrund()
+    } while (!timelineEnd)
+    // Auch wenn sich der Bestand waehrend des Blaetterns geaendert hat,
+    // gilt der ETag der ersten Seite: Er gehoert zum Stand von vorhin, die
+    // naechste Nachfrage bekommt dann eben kein 304 und laedt neu.
+    timelineEtag = timelineLadeEtag
+    merkeZeitstrahl(konto, timelineLadeEtag, timelineLadeEinheitlich)
+}
+
+/** Den vollstaendigen Stand in die Ablage legen — nur, wenn alle Seiten
+ *  dieselbe Standmarke nannten; ein gemischter Stand wird nicht gemerkt. */
+private suspend fun AppViewModel.merkeZeitstrahl(konto: String?, etag: String?, einheitlich: Boolean) {
+    if (konto == null || etag == null || !einheitlich) return
+    val base = baseUrl
+    val items = timelineItems.toList()
+    withContext(Dispatchers.IO) { zeitstrahlAblage.schreiben(base, konto, etag, items) }
 }
 
 fun AppViewModel.loadDeviceFolderList() {

@@ -300,6 +300,13 @@ internal fun AppViewModel.vergissKontodaten() {
     folderCandidates = null
     appSettings = null
     durchlaufCount = 0
+    // Ein laufender Ladelauf gehoert dem alten Konto: Er darf weder die
+    // Liste wieder fuellen noch die eben geloeschte Ablage neu schreiben.
+    timelineJob?.cancel()
+    timelineCursor = null
+    timelineEnd = false
+    timelineEtag = null
+    runCatching { zeitstrahlAblage.vergissAlles() }
     timelineItems.clear()
     timelineFeed.clear()
     timelineSelection.clear()

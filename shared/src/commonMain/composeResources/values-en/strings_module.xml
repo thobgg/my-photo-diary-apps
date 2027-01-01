@@ -467,5 +467,6 @@
     <string name="trails_dl_no_app">No app for %1$s on this device.</string>
     <string name="timeline_retry">Try again</string>
     <string name="timeline_partial">Not everything loaded</string>
+    <string name="timeline_stale">Last known state</string>
     <string name="map_fullscreen">Fullscreen map</string>
 </resources>
