@@ -247,7 +247,7 @@ class UploadWorker(
                     try {
                         val uri = android.content.ContentUris
                             .withAppendedId(collection, id)
-                        applicationContext.contentResolver.openInputStream(uri)?.use { input ->
+                        Originalzugriff.oeffnen(applicationContext, uri)?.use { input ->
                             tmp.outputStream().use { input.copyTo(it) }
                         } ?: continue
                         when (uploadWithSuffix(api, baseUrl, space, album, remoteName, tmp)) {

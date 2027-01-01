@@ -72,7 +72,10 @@ fun BackupDialog(vm: AndroidAppViewModel, onDismiss: () -> Unit) {
     val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
     ) { grants ->
-        if (grants.values.all { it }) vm.backup.enable(true)
+        // Eingeschaltet wird, sobald die Mediathek lesbar ist. Das Recht
+        // auf den Aufnahmeort wird mit angefragt, entscheidet aber nicht:
+        // ohne es sichert die App wie bis 1.26.3.
+        if (permissions.all { grants[it] == true }) vm.backup.enable(true)
     }
 
     androidx.compose.runtime.LaunchedEffect(vm.backup.enabled) {
@@ -101,7 +104,7 @@ fun BackupDialog(vm: AndroidAppViewModel, onDismiss: () -> Unit) {
                     androidx.compose.material3.Switch(
                         checked = vm.backup.enabled,
                         onCheckedChange = { on ->
-                            if (on) launcher.launch(permissions)
+                            if (on) launcher.launch(permissions + de.bgghome.mpd.data.Originalzugriff.RECHTE)
                             else vm.backup.enable(false)
                         },
                         colors = androidx.compose.material3.SwitchDefaults.colors(

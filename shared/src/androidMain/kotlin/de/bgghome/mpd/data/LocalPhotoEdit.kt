@@ -129,7 +129,7 @@ object LocalPhotoEdit {
             val tmp = java.io.File.createTempFile("edit", ".jpg", context.cacheDir)
             try {
                 tmp.writeBytes(jpeg)
-                val srcTags = context.contentResolver.openInputStream(from)?.use {
+                val srcTags = Originalzugriff.oeffnen(context, from)?.use {
                     ExifInterface(it)
                 } ?: return jpeg
                 val dst = ExifInterface(tmp.absolutePath)

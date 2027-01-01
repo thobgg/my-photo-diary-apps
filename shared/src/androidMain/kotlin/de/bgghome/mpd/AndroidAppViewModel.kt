@@ -95,7 +95,7 @@ class AndroidAppViewModel(app: Application) : AppViewModel(AndroidPlattform(app)
                         context.cacheDir, "incoming.${name.substringAfterLast('.', "jpg")}",
                     )
                     try {
-                        context.contentResolver.openInputStream(uri)?.use { input ->
+                        de.bgghome.mpd.data.Originalzugriff.oeffnen(context, uri)?.use { input ->
                             tmp.outputStream().use { input.copyTo(it) }
                         } ?: continue
                         api.uploadFile(baseUrl, space, album, name, tmp)

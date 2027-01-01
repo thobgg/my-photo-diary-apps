@@ -22,17 +22,28 @@ actual fun GeraetefotosAnfordern(vm: AppViewModel) {
     }
     val mediaLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
-    ) { grants -> if (grants.values.any { it }) vm.loadLocalMedia() }
+    ) { grants -> if (mediaPermissions.any { grants[it] == true }) vm.loadLocalMedia() }
     LaunchedEffect(Unit) {
         val granted = mediaPermissions.all {
             androidx.core.content.ContextCompat.checkSelfPermission(mediaContext, it) ==
                 android.content.pm.PackageManager.PERMISSION_GRANTED
         }
+        // Das Recht auf den Aufnahmeort (Originalzugriff) wird mit
+        // angefragt. Wer die Mediathek schon freigegeben hat, wird nur
+        // danach gefragt, einmal je App-Start.
+        val ort = de.bgghome.mpd.data.Originalzugriff.RECHTE
+        val ortFehlt = !de.bgghome.mpd.data.Originalzugriff.erlaubt(mediaContext)
         when {
-            granted -> vm.loadLocalMedia()
+            granted -> {
+                vm.loadLocalMedia()
+                if (ortFehlt && !vm.localMediaAsked) {
+                    vm.localMediaAsked = true
+                    mediaLauncher.launch(ort)
+                }
+            }
             !vm.localMediaAsked -> {
                 vm.localMediaAsked = true
-                mediaLauncher.launch(mediaPermissions)
+                mediaLauncher.launch(mediaPermissions + ort)
             }
         }
     }

@@ -25,7 +25,7 @@ import de.bgghome.mpd.api.ExifSettings
 object LocalExif {
 
     fun read(context: Context, uri: String): ExifData = runCatching {
-        context.contentResolver.openInputStream(Uri.parse(uri))!!.use { input ->
+        Originalzugriff.oeffnen(context, Uri.parse(uri))!!.use { input ->
             val x = ExifInterface(input)
 
             fun tag(name: String) = x.getAttribute(name)?.trim()?.takeIf { it.isNotEmpty() }
