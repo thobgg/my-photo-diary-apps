@@ -431,7 +431,7 @@ fun AppViewModel.loadTimeline(refresh: Boolean = false) {
                 timelineItems.addAll(page.items)
                 timelineCursor = page.nextCursor
                 timelineEnd = page.nextCursor == null
-                rebuildTimelineFeed()
+                rebuildTimelineFeedImHintergrund()
             } while (!timelineEnd)
             timelineError = null
         } catch (e: MpdHttpException) {
@@ -683,16 +683,33 @@ fun AppViewModel.loadLocalMedia() {
     }
 }
 
-fun AppViewModel.rebuildTimelineFeed() {
-    val serverNameDay = HashSet<String>(timelineItems.size * 2)
-    val serverStamps = HashSet<String>(timelineItems.size * 2)
-    for (item in timelineItems) {
+/** Ergebnis von [berechneStrom]: der sichtbare Strom und die Menge fuer
+ *  „Speicherplatz freigeben". */
+internal class StromErgebnis(
+    val feed: List<de.bgghome.mpd.api.TimelineItem>,
+    val gesichertAufGeraet: List<de.bgghome.mpd.api.TimelineItem>,
+)
+
+/**
+ * Der gemischte Zeitstrahl aus Serverbestand und Geraet — reine Rechnung
+ * ohne Zugriff auf den Zustand der App, damit sie auch neben dem UI-Thread
+ * laufen kann (siehe [rebuildTimelineFeedImHintergrund]).
+ */
+internal fun berechneStrom(
+    serverItems: List<de.bgghome.mpd.api.TimelineItem>,
+    lokal: List<de.bgghome.mpd.api.TimelineItem>,
+    ledger: Set<String>,
+    filter: String?,
+): StromErgebnis {
+    val serverNameDay = HashSet<String>(serverItems.size * 2)
+    val serverStamps = HashSet<String>(serverItems.size * 2)
+    for (item in serverItems) {
         serverNameDay.add(de.bgghome.mpd.data.Regeln.nameTagSchluessel(item.file, item.date))
         if (item.file.length >= 19) serverStamps.add(item.file.take(19))
     }
     val onlyOnDevice = de.bgghome.mpd.data.Regeln.nurAufDemGeraet(
-        lokal = localItems.toList(),
-        ledger = backupLedger,
+        lokal = lokal,
+        ledger = ledger,
         serverStempel = serverStamps,
         serverNameTag = serverNameDay,
         ledgerSchluessel = { it.localKey },
@@ -704,23 +721,48 @@ fun AppViewModel.rebuildTimelineFeed() {
     // Serverbestand — mit gefilterter Abfrage galten Fotos im anderen
     // Space als ungesichert. Was nur auf dem Geraet liegt, gehoert
     // niemandem sonst: es zaehlt zu „Persoenlich", nicht zu „Geteilt".
-    val filter = _spaceFilter
-    val server = if (filter == null) timelineItems else timelineItems.filter { it.space == filter }
+    val server = if (filter == null) serverItems else serverItems.filter { it.space == filter }
     val geraet = if (filter == "shared") emptyList() else onlyOnDevice
-    timelineFeed.clear()
-    if (geraet.isEmpty()) {
-        timelineFeed.addAll(server)
-    } else {
-        timelineFeed.addAll(
-            (server + geraet).sortedByDescending { it.date },
-        )
-    }
+    val feed = if (geraet.isEmpty()) server else (server + geraet).sortedByDescending { it.date }
     // Das Gegenstueck: was auf dem Geraet liegt UND nachweislich oben
     // ist — die Menge fuer „Speicherplatz freigeben". Bewusst aus
     // derselben Rechnung wie der Strom, nie eine zweite Regel.
     val nurGeraet = onlyOnDevice.mapTo(HashSet()) { it.localKey }
-    gesichertAufGeraet = localItems.filter { it.localKey !in nurGeraet }
+    return StromErgebnis(feed, lokal.filter { it.localKey !in nurGeraet })
+}
+
+private fun AppViewModel.uebernimmStrom(ergebnis: StromErgebnis) {
+    timelineFeed.clear()
+    timelineFeed.addAll(ergebnis.feed)
+    gesichertAufGeraet = ergebnis.gesichertAufGeraet
     timelineFeedVersion++
+}
+
+fun AppViewModel.rebuildTimelineFeed() {
+    stromLauf++
+    uebernimmStrom(berechneStrom(timelineItems.toList(), localItems.toList(), backupLedger, _spaceFilter))
+}
+
+/**
+ * Wie [rebuildTimelineFeed], aber die Rechnung laeuft neben dem UI-Thread.
+ *
+ * Fuer den Ladelauf: Der Zeitstrahl kommt in rund 40 Seiten, und nach
+ * jeder wurde der ganze bisherige Bestand auf dem UI-Thread neu
+ * abgeglichen — bei 20.000 Dateien vierzigmal, waehrend man schon
+ * blaettert. Uebernommen wird das Ergebnis nur, wenn inzwischen keine
+ * neuere Rechnung begonnen hat (Space-Filter, Geraete-Scan): die hat den
+ * Bestand dieser Seite schon gesehen und ist mindestens so aktuell.
+ */
+internal suspend fun AppViewModel.rebuildTimelineFeedImHintergrund() {
+    val lauf = ++stromLauf
+    val server = timelineItems.toList()
+    val lokal = localItems.toList()
+    val ledger = backupLedger
+    val filter = _spaceFilter
+    val ergebnis = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        berechneStrom(server, lokal, ledger, filter)
+    }
+    if (lauf == stromLauf) uebernimmStrom(ergebnis)
 }
 
 /**

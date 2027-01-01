@@ -683,11 +683,25 @@ fun AlbumViewScreen(vm: AppViewModel, album: OpenAlbum, imageLoader: ImageLoader
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (vm.isEditMode) {
-                    item("meta-edit") {
+                    item("meta-edit", contentType = "meta-edit") {
                         Box(Modifier.width(containerWidth.dp)) { MetaEditRow(vm) }
                     }
                 }
-                items(blocks, key = { it.key }) { block ->
+                items(
+                    blocks,
+                    key = { it.key },
+                    // Ein Album mischt Fotozeilen, Einzelbilder, Text, Karten
+                    // und Videos. Mit Typangabe verwendet Compose beim
+                    // Blaettern nur Gleichartiges wieder, statt etwa eine
+                    // Karte fuer eine Fotozeile umzubauen.
+                    contentType = {
+                        when (it) {
+                            is Block.PhotoRow -> "fotozeile"
+                            is Block.SinglePhoto -> "einzelbild"
+                            is Block.Generic -> it.elem.type
+                        }
+                    },
+                ) { block ->
                     Box(Modifier.width(containerWidth.dp)) {
                         when (block) {
                             is Block.PhotoRow -> PhotoRowBlock(vm, block, imageLoader, drag, onRemove) { tempo.schnell }

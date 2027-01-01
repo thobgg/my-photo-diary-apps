@@ -509,12 +509,12 @@ fun TimelineScreen(vm: AppViewModel, imageLoader: ImageLoader) {
                         it.photos.isNotEmpty()
                     }
                     if (memoryYears.isNotEmpty()) {
-                        item(key = "memories", span = { GridItemSpan(maxLineSpan) }) {
+                        item(key = "memories", span = { GridItemSpan(maxLineSpan) }, contentType = "erinnerungen") {
                             MemoriesCarousel(vm, imageLoader, memoryYears, tl.header)
                         }
                     }
                     layout.groups.forEach { (label, items) ->
-                        item(key = "header-$label", span = { GridItemSpan(maxLineSpan) }) {
+                        item(key = "header-$label", span = { GridItemSpan(maxLineSpan) }, contentType = "kopf") {
                             // Prominent wie bei Google Fotos — die Zeitangabe
                             // ist die Orientierung, nicht Beiwerk (Thomas
                             // 03.09.: „gar keine Zeitangaben").
@@ -547,6 +547,10 @@ fun TimelineScreen(vm: AppViewModel, imageLoader: ImageLoader) {
                                     )
                                 }
                             } else null,
+                            // Kopf, Kachel und Streifen sind verschieden
+                            // gebaut: mit Typangabe verwendet Compose beim
+                            // Blaettern nur Kacheln fuer Kacheln wieder.
+                            contentType = { "kachel" },
                         ) { item ->
                             TimelineCell(
                                 vm, item, imageLoader,

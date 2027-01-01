@@ -533,6 +533,11 @@ open class AppViewModel(val plattform: Plattform) : ViewModel() {
     internal var timelineEnd = false
     internal var timelineJob: Job? = null
 
+    /** Zaehlt die Neuberechnungen des Stroms; eine Rechnung im Hintergrund
+     *  uebernimmt ihr Ergebnis nur, wenn sie noch die juengste ist
+     *  (TimelineActions.rebuildTimelineFeedImHintergrund). Nur UI-Thread. */
+    internal var stromLauf = 0
+
     /**
      * Zeitstrahl komplett laden; [refresh] = von vorn. Cursor-Paging laut
      * Vertrag, aber EIFRIG bis zum Ende: Bei grossen Bibliotheken (Vorgabe:
