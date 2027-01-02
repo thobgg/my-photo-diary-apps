@@ -822,10 +822,11 @@ internal fun berechneStrom(
     lokal: List<de.bgghome.mpd.api.TimelineItem>,
     ledger: Set<String>,
     filter: String?,
-    bestaetigt: Set<String> = emptySet(),
+    bestaetigt: Map<String, String> = emptyMap(),
 ): StromErgebnis {
     val serverNameDay = HashSet<String>(serverItems.size * 2)
     val serverStamps = HashSet<String>(serverItems.size * 2)
+    val serverNamen = if (bestaetigt.isEmpty()) emptySet() else serverItems.mapTo(HashSet()) { it.file }
     for (item in serverItems) {
         serverNameDay.add(de.bgghome.mpd.data.Regeln.nameTagSchluessel(item.file, item.date))
         if (item.file.length >= 19) serverStamps.add(item.file.take(19))
@@ -849,10 +850,12 @@ internal fun berechneStrom(
     val feed = if (geraet.isEmpty()) server else (server + geraet).sortedByDescending { it.date }
     // Die Menge fuer „Speicherplatz freigeben". Bis 1.26.4 war das
     // alles, was der Strom als gesichert ansah; seit 02.01.2027 nur, was
-    // der Server per Pruefsumme bestaetigt hat (Regeln.freigebbar).
+    // der Server per Pruefsumme bestaetigt hat UND was dort noch liegt
+    // (Regeln.freigebbar). Immer gegen den ganzen Serverbestand, nicht
+    // gegen den gefilterten.
     return StromErgebnis(
         feed,
-        de.bgghome.mpd.data.Regeln.freigebbar(lokal, bestaetigt) { it.localKey },
+        de.bgghome.mpd.data.Regeln.freigebbar(lokal, bestaetigt, serverNamen) { it.localKey },
     )
 }
 

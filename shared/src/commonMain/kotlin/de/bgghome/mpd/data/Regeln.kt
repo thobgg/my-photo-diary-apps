@@ -142,12 +142,23 @@ internal object Regeln {
      *
      * „Gesichert" im Zeitstrahl und „darf vom Geraet" sind damit zwei
      * Fragen: die erste darf sich irren, die zweite nicht.
+     *
+     * Dazu muss die Datei JETZT noch unter dem bestaetigten Namen auf dem
+     * Server liegen ([serverNamen], aus dem geladenen Zeitstrahl; der Name
+     * bleibt beim Einsortieren in ein Album erhalten). Was dort inzwischen
+     * geloescht wurde, bleibt auf dem Geraet. Ein erst halb geladener
+     * Zeitstrahl bietet dadurch weniger an, nie mehr.
+     *
+     * @param bestaetigt Schluessel → Name auf dem Server (Merkliste).
      */
     fun <T> freigebbar(
         lokal: List<T>,
-        bestaetigt: Set<String>,
+        bestaetigt: Map<String, String>,
+        serverNamen: Set<String>,
         schluessel: (T) -> String,
-    ): List<T> = if (bestaetigt.isEmpty()) emptyList() else lokal.filter { schluessel(it) in bestaetigt }
+    ): List<T> =
+        if (bestaetigt.isEmpty()) emptyList()
+        else lokal.filter { bestaetigt[schluessel(it)]?.let { name -> name in serverNamen } == true }
 
     /** Vergleichsschluessel „dateiname|tag", einheitlich kleingeschrieben. */
     fun nameTagSchluessel(dateiname: String, datum: String): String =

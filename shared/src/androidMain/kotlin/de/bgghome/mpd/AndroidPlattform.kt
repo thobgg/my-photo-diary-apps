@@ -34,6 +34,7 @@ class AndroidPlattform(private val app: Application) : Plattform {
 
     override fun scanLocalMedia(hidden: Set<String>): List<TimelineItem> = LocalMedia.scan(app, hidden)
     override fun ledgerKeys(): Set<String> = LocalMedia.ledgerKeys(app)
+    override fun bestaetigteSicherungen(): Map<String, String> = LocalMedia.bestaetigt(app)
     override fun localFolders(): List<LocalFolder> = LocalMedia.folders(app)
     override fun lokaleExif(url: String) = de.bgghome.mpd.data.LocalExif.read(app, url)
     override fun abgelehnteUploads(): List<String> = UploadWorker.rejectedNames(app)

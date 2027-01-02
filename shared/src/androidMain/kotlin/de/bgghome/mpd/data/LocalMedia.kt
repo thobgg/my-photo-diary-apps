@@ -32,6 +32,14 @@ object LocalMedia {
         )
     }
 
+    /** Schluessel → Name auf dem Server, nur Sicherungen mit bestaetigter Pruefsumme. */
+    fun bestaetigt(context: Context): Map<String, String> {
+        val settings = SettingsStore(context)
+        return Merkliste.bestaetigt(
+            Merkliste.datei(context.filesDir, settings.baseUrl, settings.lastUser),
+        )
+    }
+
     /**
      * Alle Bilder und Videos des Geraets als Zeitstrahl-Eintraege, neueste
      * zuerst. `localUri` traegt die content://-Adresse und ist zugleich das

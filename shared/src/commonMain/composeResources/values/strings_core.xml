@@ -252,7 +252,7 @@
     <!-- Speicherplatz freigeben (08.09.2026): gesicherte Aufnahmen vom Geraet in den Papierkorb -->
     <string name="settings_free_space_title">Speicherplatz freigeben</string>
     <string name="settings_free_space_none">Nichts freizugeben — was auf dem Gerät liegt, ist noch nicht gesichert.</string>
-    <string name="settings_free_space_locked">Gesperrt, bis die App jede Sicherung per Prüfsumme bestätigen kann. Bis dahin bleibt alles auf dem Gerät.</string>
+    <string name="settings_free_space_nothing">Nichts freizugeben. Angeboten wird nur, was der Server per Prüfsumme bestätigt hat; ältere Sicherungen bleiben auf dem Gerät.</string>
     <string name="settings_free_space_action">Freigeben</string>
     <string name="settings_free_space_confirm_title">Speicherplatz freigeben?</string>
     <plurals name="settings_free_space_hint_n">

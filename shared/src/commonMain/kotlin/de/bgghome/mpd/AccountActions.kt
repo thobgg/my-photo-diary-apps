@@ -311,7 +311,7 @@ internal fun AppViewModel.vergissKontodaten() {
     timelineFeed.clear()
     timelineSelection.clear()
     freigebbar = emptyList()
-    backupBestaetigt = emptySet()
+    backupBestaetigt = emptyMap()
     timelineLightbox = null
     timelineFeedVersion++
     recycleBySpace.clear()

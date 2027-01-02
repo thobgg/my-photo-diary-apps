@@ -106,8 +106,9 @@ fun SettingsScreen(vm: AppViewModel, who: WhoAmI) {
                 // Nur Aufnahmen, deren Sicherung der Server per Pruefsumme
                 // bestaetigt hat (02.01.2027), in den Papierkorb des Geraets —
                 // die Rueckfrage stellt danach Android, endgueltig wird es
-                // erst beim Leeren des Papierkorbs. Solange der Upload keine
-                // Pruefsumme uebertraegt, ist die Menge leer und der Knopf aus.
+                // erst beim Leeren des Papierkorbs. Was vor der Pruefsumme
+                // gesichert wurde (bis 1.26.4) oder an einem aelteren Server,
+                // hat keinen Beleg und wird nicht angeboten.
                 LaunchedEffect(Unit) { if (vm.localItems.isEmpty()) vm.loadLocalMedia() }
                 val frei = vm.freigebbar
                 var freiConfirm by remember { mutableStateOf(false) }
@@ -115,7 +116,7 @@ fun SettingsScreen(vm: AppViewModel, who: WhoAmI) {
                 SettingsActionRow(
                     icon = MpdIcons.Trash,
                     name = stringResource(Res.string.settings_free_space_title),
-                    hint = if (frei.isEmpty()) stringResource(Res.string.settings_free_space_locked)
+                    hint = if (frei.isEmpty()) stringResource(Res.string.settings_free_space_nothing)
                     else pluralStringResource(Res.plurals.settings_free_space_hint_n, frei.size, frei.size, freiGroesse),
                     action = stringResource(Res.string.settings_free_space_action),
                     enabled = frei.isNotEmpty(),

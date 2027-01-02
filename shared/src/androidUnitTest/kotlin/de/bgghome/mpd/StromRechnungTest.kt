@@ -58,15 +58,35 @@ class StromRechnungTest {
     @Test fun freigebbarIstNurWasDerServerBestaetigtHat() {
         val perStempel = lokal("20260621_112430.jpg", "2026-06-21T11:24:30", "k1")
         val perMerkliste = lokal("20260620_180000.jpg", "2026-06-20T18:00:00", "k2")
-        val bestaetigt = lokal("20260619_070000.jpg", "2026-06-19T07:00:00", "k3")
+        val bestaetigt = lokal("20260620_090000.jpg", "2026-06-20T09:00:00", "k3")
         val r = berechneStrom(
             oben, listOf(perStempel, perMerkliste, bestaetigt),
-            ledger = setOf("k2", "k3"), filter = null, bestaetigt = setOf("k3"),
+            ledger = setOf("k2", "k3"), filter = null,
+            bestaetigt = mapOf("k3" to "2026-06-20_09-00-00-t.jpg"),
         )
         // Im Zeitstrahl gelten alle drei als gesichert …
         assertEquals(oben, r.feed)
         // … vom Geraet darf nur die eine.
         assertEquals(listOf(bestaetigt), r.freigebbar)
+    }
+
+    @Test fun bestaetigtAberAufDemServerGeloeschtBleibtAufDemGeraet() {
+        val a = lokal("20260101_100000.jpg", "2026-01-01T10:00:00", "k7")
+        val r = berechneStrom(
+            oben, listOf(a), ledger = setOf("k7"), filter = null,
+            bestaetigt = mapOf("k7" to "2026-01-01_10-00-00-t.jpg"),   // liegt nicht (mehr) oben
+        )
+        assertEquals(emptyList<TimelineItem>(), r.freigebbar)
+    }
+
+    @Test fun freigebenZaehltDenGanzenServerbestandNichtDenGefilterten() {
+        val a = lokal("20260620_090000.jpg", "2026-06-20T09:00:00", "k3")
+        // oben[1] liegt in „personal"; gefiltert wird auf „shared".
+        val r = berechneStrom(
+            oben, listOf(a), ledger = setOf("k3"), filter = "shared",
+            bestaetigt = mapOf("k3" to "2026-06-20_09-00-00-t.jpg"),
+        )
+        assertEquals(listOf(a), r.freigebbar)
     }
 
     @Test fun ohneBestaetigungIstFreigebenGesperrt() {

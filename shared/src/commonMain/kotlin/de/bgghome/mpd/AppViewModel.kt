@@ -704,7 +704,7 @@ open class AppViewModel(val plattform: Plattform) : ViewModel() {
     internal var backupLedger: Set<String> = emptySet()
 
     /** Per Pruefsumme bestaetigte Sicherungen ([Plattform.bestaetigteSicherungen]). */
-    internal var backupBestaetigt: Set<String> = emptySet()
+    internal var backupBestaetigt: Map<String, String> = emptyMap()
 
     /**
      * Server-Bestand und Geraet zusammenfuehren. Doppelte zu vermeiden ist
