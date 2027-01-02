@@ -13,7 +13,6 @@ import de.bgghome.mpd.api.ExifData
 import de.bgghome.mpd.api.ExifGps
 import de.bgghome.mpd.api.ExifSettings
 import de.bgghome.mpd.api.MpdApi
-import de.bgghome.mpd.api.MpdHttpException
 import de.bgghome.mpd.api.TimelineItem
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -26,7 +25,6 @@ import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.TimeZone
-import de.bgghome.mpd.api.uploadFile
 
 /*
  * Ordner auf diesem PC im Zeitstrahl (Desktop, 04.10.2026).
@@ -43,7 +41,7 @@ import de.bgghome.mpd.api.uploadFile
  * daran Doppelte erkennt (Regeln.nurAufDemGeraet):
  *  - Datum = Aufnahmezeit aus EXIF (Ortszeit), sonst Aenderungszeit.
  *  - Servername = `Stempel.datei(ms)-<kuerzel>.<endung>` im Durchlauf des
- *    Aufnahmejahres; 409 → -2, -3 …
+ *    Aufnahmejahres; hochgeladen ueber den gemeinsamen Baustein [Hochlader].
  *  - Ein Buch der hochgeladenen Dateien (Schluessel „f:" + Pfad).
  *
  * Bewusst NICHT wie am Handy: kein Hochladen von selbst. Thomas wollte
@@ -57,7 +55,9 @@ internal class PcOrdner(
     private val datenOrdner: File,
 ) {
     private val indexDatei get() = File(cacheOrdner, "pc-index.tsv")
-    private val buchDatei get() = File(datenOrdner, "pc-ledger.txt")
+    /** Das Buch der hochgeladenen Dateien, je Server und Konto (wie die
+     *  Merkliste am Handy); null ohne Anmeldung. */
+    private val buchDatei get() = Merkliste.datei(datenOrdner, settings.baseUrl, settings.lastUser, "pc-ledger")
 
     /** Pfad → (Aenderungszeit, Groesse, Aufnahmezeit ms). EXIF zu lesen
      *  kostet je Datei ein paar Millisekunden — bei zehntausend Fotos
@@ -150,9 +150,7 @@ internal class PcOrdner(
 
     // -- Buch der hochgeladenen Dateien --------------------------------------
 
-    fun buch(): Set<String> =
-        if (buchDatei.isFile) runCatching { buchDatei.readLines().filter { it.isNotBlank() }.toSet() }.getOrDefault(emptySet())
-        else emptySet()
+    fun buch(): Set<String> = Merkliste.zeilen(buchDatei).toSet()
 
     // -- Hochladen ------------------------------------------------------------
 
@@ -170,6 +168,10 @@ internal class PcOrdner(
         val space = if (settings.backupPrivat) "personal" else "shared"
         val kuerzel = settings.lastUser?.firstOrNull()?.lowercaseChar() ?: 'x'
         val schonOben = buch().toMutableSet()
+        // Derselbe Baustein wie am Handy: Pruefsumme, Dubletten am Inhalt,
+        // Ausweichname vom Server. Laedt das Handy dieselbe Datei hoch,
+        // liegt sie danach einmal oben, nicht zweimal.
+        val hochlader = Hochlader(ServerZiel(api, baseUrl))
         var ok = 0
         var fehler: String? = null
         fortschritt(0, keys.size)
@@ -187,45 +189,34 @@ internal class PcOrdner(
             val stempel = Stempel.datei(taken)
             val endung = f.name.substringAfterLast('.', "jpg").lowercase()
             val name = "$stempel-$kuerzel.$endung"
-            when (val r = hochladen(api, baseUrl, space, Stempel.jahr(stempel), name, f)) {
-                null -> {
+            val sha256 = try {
+                Pruefsumme.von(f)
+            } catch (e: IOException) {
+                if (fehler == null) fehler = "Datei nicht lesbar: ${f.name}"
+                fortschritt(i + 1, keys.size)
+                continue
+            }
+            when (val r = hochlader.sichere(space, Stempel.jahr(stempel), name, f, sha256)) {
+                is Hochlader.Ergebnis.Gesichert -> {
                     ok++
                     schonOben.add(key)
                     runCatching {
-                        buchDatei.parentFile?.mkdirs()
-                        buchDatei.appendText("$key\n")
+                        datenOrdner.mkdirs()
+                        buchDatei?.appendText("$key\n")
                     }
                 }
-                else -> {
-                    if (fehler == null) fehler = r
+                is Hochlader.Ergebnis.Abgelehnt -> if (fehler == null) fehler = "${f.name}: ${r.grund}"
+                is Hochlader.Ergebnis.Fehler -> if (fehler == null) fehler = "${f.name}: ${r.grund}"
+                Hochlader.Ergebnis.NetzWeg -> {
                     // Netz weg: der Rest scheitert genauso, also aufhoeren.
-                    if (r == NETZ_WEG) { fortschritt(i + 1, keys.size); break }
+                    if (fehler == null) fehler = NETZ_WEG
+                    fortschritt(i + 1, keys.size)
+                    break
                 }
             }
             fortschritt(i + 1, keys.size)
         }
         SicherErgebnis(ok, keys.size, fehler)
-    }
-
-    /** null = hochgeladen, sonst der Grund. */
-    private suspend fun hochladen(
-        api: MpdApi, baseUrl: String, space: String, album: String, name: String, file: File,
-    ): String? {
-        val stamm = name.substringBeforeLast('.')
-        val endung = name.substringAfterLast('.')
-        for (versuch in 1..6) {
-            val kandidat = if (versuch == 1) name else "$stamm-$versuch.$endung"
-            try {
-                api.uploadFile(baseUrl, space, album, kandidat, file)
-                return null
-            } catch (e: MpdHttpException) {
-                if (e.code == 409) continue
-                return "${file.name}: ${e.detail.ifBlank { "HTTP ${e.code}" }}"
-            } catch (e: IOException) {
-                return NETZ_WEG
-            }
-        }
-        return "Namenskollision nicht auflösbar: ${file.name}"
     }
 
     // -- Papierkorb -----------------------------------------------------------
