@@ -5,6 +5,7 @@ import de.bgghome.mpd.api.MpdHttpException
 import de.bgghome.mpd.api.UploadAntwort
 import de.bgghome.mpd.api.fileCheck
 import de.bgghome.mpd.api.uploadFile
+import de.bgghome.mpd.api.uploadFileAb
 import de.bgghome.mpd.api.uploadFileGeprueft
 import java.io.File
 import java.io.IOException
@@ -17,7 +18,11 @@ internal interface UploadZiel {
 
     /** Antwort auf die Vorabfrage. */
     sealed interface Vorab {
-        data object NichtDa : Vorab
+        /**
+         * [teilStand]: so viele Bytes eines abgebrochenen Uploads in Teilen
+         * hat der Server schon; null = er kennt Uploads in Teilen nicht.
+         */
+        data class NichtDa(val teilStand: Long? = null) : Vorab
         data class Da(val name: String) : Vorab
 
         /** Aelterer Server ohne Pruefsumme (vor 3.0.550). */
@@ -28,6 +33,12 @@ internal interface UploadZiel {
 
     /** PUT; [sha256] null = ohne Pruefsummen-Kopf (alter Vertrag, 409 bei belegtem Namen). */
     suspend fun lade(space: String, album: String, name: String, datei: File, sha256: String?): UploadAntwort
+
+    /**
+     * Upload in Teilen: die Datei ab Byte [ab] bis zum Ende. Der Server
+     * behaelt, was ankommt; 409 heisst, er steht woanders.
+     */
+    suspend fun ladeAb(space: String, album: String, name: String, datei: File, sha256: String, ab: Long): UploadAntwort
 }
 
 /** Das Ziel im Betrieb: die API des Servers. */
@@ -35,8 +46,8 @@ internal class ServerZiel(private val api: MpdApi, private val baseUrl: String) 
     override suspend fun liegtSchonDa(
         space: String, album: String, name: String, sha256: String, groesse: Long,
     ): UploadZiel.Vorab = try {
-        api.fileCheck(baseUrl, space, album, name, sha256, groesse)
-            ?.let { UploadZiel.Vorab.Da(it) } ?: UploadZiel.Vorab.NichtDa
+        val r = api.fileCheck(baseUrl, space, album, name, sha256, groesse)
+        r.name?.let { UploadZiel.Vorab.Da(it) } ?: UploadZiel.Vorab.NichtDa(r.teilStand)
     } catch (e: MpdHttpException) {
         // Die Route gibt es erst seit der Pruefsumme im Server.
         if (e.routeMissing || e.code == 405) UploadZiel.Vorab.KenntDerServerNicht else throw e
@@ -47,6 +58,10 @@ internal class ServerZiel(private val api: MpdApi, private val baseUrl: String) 
     ): UploadAntwort =
         if (sha256 != null) api.uploadFileGeprueft(baseUrl, space, album, name, datei, sha256)
         else { api.uploadFile(baseUrl, space, album, name, datei); UploadAntwort(name, null, false) }
+
+    override suspend fun ladeAb(
+        space: String, album: String, name: String, datei: File, sha256: String, ab: Long,
+    ): UploadAntwort = api.uploadFileAb(baseUrl, space, album, name, datei, sha256, ab)
 }
 
 /**
@@ -64,8 +79,17 @@ internal class ServerZiel(private val api: MpdApi, private val baseUrl: String) 
  * Ein Server ohne Pruefsumme wird an der fehlenden Vorabfrage erkannt;
  * dann laeuft der alte Weg (409, Ausweichnamen -2 … -6), und das Ergebnis
  * gilt als gesichert, aber NICHT als bestaetigt.
+ *
+ * Grosse Dateien (ab [teilAb]) gehen in Teilen hoch, wenn der Server es
+ * kann (UPLOAD.md Stufe 3): Die Vorabfrage nennt, wie viel von einem
+ * abgebrochenen Versuch schon da ist, und es wird nur der Rest geschickt.
+ * Ein langes Video, dessen Lauf Android nach zehn Minuten beendet, kommt
+ * so in mehreren Laeufen an statt nie. Muster tus 1.0.
  */
-internal class Hochlader(private val ziel: UploadZiel) {
+internal class Hochlader(
+    private val ziel: UploadZiel,
+    private val teilAb: Long = TEIL_AB,
+) {
 
     sealed interface Ergebnis {
         /**
@@ -91,20 +115,49 @@ internal class Hochlader(private val ziel: UploadZiel) {
     suspend fun sichere(space: String, album: String, name: String, datei: File, sha256: String): Ergebnis =
         try {
             var fertig: Ergebnis? = null
+            var teilStand: Long? = null
             if (!alterServer) {
                 when (val v = ziel.liegtSchonDa(space, album, name, sha256, datei.length())) {
                     is UploadZiel.Vorab.Da -> fertig = Ergebnis.Gesichert(v.name, sha256, warSchonDa = true)
                     UploadZiel.Vorab.KenntDerServerNicht -> alterServer = true
-                    UploadZiel.Vorab.NichtDa -> Unit
+                    is UploadZiel.Vorab.NichtDa -> teilStand = v.teilStand
                 }
             }
-            fertig ?: if (alterServer) ohnePruefsumme(space, album, name, datei, sha256)
-            else bestaetigt(ziel.lade(space, album, name, datei, sha256), sha256)
+            val stand = teilStand
+            fertig ?: when {
+                alterServer -> ohnePruefsumme(space, album, name, datei, sha256)
+                stand != null && datei.length() >= teilAb -> inTeilen(space, album, name, datei, sha256, stand)
+                else -> bestaetigt(ziel.lade(space, album, name, datei, sha256), sha256)
+            }
         } catch (e: MpdHttpException) {
             ausHttp(e)
         } catch (e: IOException) {
             Ergebnis.NetzWeg
         }
+
+    /**
+     * Ab dem Stand des Servers weiterschicken. Steht er woanders als
+     * gedacht (409: ein anderer Lauf war dazwischen, oder der Teil wurde
+     * weggeraeumt), einmal neu fragen und von dort weiter.
+     */
+    private suspend fun inTeilen(
+        space: String, album: String, name: String, datei: File, sha256: String, stand: Long,
+    ): Ergebnis {
+        val ab = stand.coerceIn(0, datei.length())
+        return try {
+            bestaetigt(ziel.ladeAb(space, album, name, datei, sha256, ab), sha256)
+        } catch (e: MpdHttpException) {
+            if (e.code != 409) throw e
+            when (val v = ziel.liegtSchonDa(space, album, name, sha256, datei.length())) {
+                is UploadZiel.Vorab.Da -> Ergebnis.Gesichert(v.name, sha256, warSchonDa = true)
+                is UploadZiel.Vorab.NichtDa -> bestaetigt(
+                    ziel.ladeAb(space, album, name, datei, sha256, (v.teilStand ?: 0).coerceIn(0, datei.length())),
+                    sha256,
+                )
+                UploadZiel.Vorab.KenntDerServerNicht -> throw e
+            }
+        }
+    }
 
     private fun bestaetigt(antwort: UploadAntwort, sha256: String): Ergebnis =
         Ergebnis.Gesichert(
@@ -137,9 +190,18 @@ internal class Hochlader(private val ziel: UploadZiel) {
             // Unbekannte Endung, unbrauchbarer Name, zu gross: aendert sich
             // nicht dadurch, dass man es nochmal versucht.
             400, 413, 415 -> Ergebnis.Abgelehnt(grund)
-            // 422 = unterwegs veraendert (Pruefsumme weicht ab), 403 = Rechte
+            // 422 = unterwegs veraendert (Pruefsumme weicht ab), 423 = ein
+            // anderer Lauf schreibt gerade am selben Upload, 403 = Rechte
             // koennen sich aendern, 5xx erst recht: naechster Lauf.
             else -> Ergebnis.Fehler(grund)
         }
+    }
+
+    companion object {
+        /**
+         * Ab dieser Groesse in Teilen. Darunter bleibt es beim einen PUT:
+         * ein Foto ist in Sekunden oben, Fortsetzen lohnt nicht.
+         */
+        const val TEIL_AB = 16L * 1024 * 1024
     }
 }

@@ -153,20 +153,39 @@ suspend fun MpdApi.uploadFileGeprueft(
             .header("X-MPD-SHA256", sha256)
             .put(file.asRequestBody(mimeFuer(filename).toMediaType()))
             .build(),
+        // Der Server schreibt vor der Antwort auf die Platte durch.
+        patientClient,
     )
+    uploadAntwort(text, filename)
+}
+
+private fun MpdApi.uploadAntwort(text: String, filename: String): UploadAntwort {
     val obj = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
     fun feld(name: String) = obj?.get(name)?.let { it as? JsonPrimitive }?.takeIf { it.isString }?.content
-    UploadAntwort(
+    return UploadAntwort(
         filename = feld("filename") ?: filename,
         sha256 = feld("sha256")?.lowercase(),
         duplicate = obj?.get("duplicate")?.let { it as? JsonPrimitive }?.content == "true",
     )
 }
 
+/** Antwort der Vorabfrage. */
+data class FileCheck(
+    /** Name, unter dem genau dieser Inhalt schon auf dem Server liegt; null = liegt nicht da. */
+    val name: String?,
+    /**
+     * So viele Bytes eines begonnenen Uploads in Teilen hat der Server
+     * schon. null = der Server kennt Uploads in Teilen nicht (vor 3.0.551).
+     */
+    val teilStand: Long?,
+)
+
 /**
  * POST /api/album/{space}/{album}/file-check — Vorabfrage: Liegt genau
- * dieser Inhalt im Ordner schon unter `filename` oder einem seiner
- * Ausweichnamen? Liefert den Namen auf dem Server oder null.
+ * dieser Inhalt schon da (im Ordner unter `filename` oder einem seiner
+ * Ausweichnamen, ab Server 3.0.551 auch einsortiert in einem anderen
+ * Ordner des Bestands)? Und wie weit ist ein abgebrochener Upload in
+ * Teilen gekommen?
  */
 suspend fun MpdApi.fileCheck(
     baseUrl: String,
@@ -175,7 +194,7 @@ suspend fun MpdApi.fileCheck(
     filename: String,
     sha256: String,
     size: Long,
-): String? = withContext(Dispatchers.IO) {
+): FileCheck = withContext(Dispatchers.IO) {
     val body = buildJsonObject {
         put("filename", JsonPrimitive(filename))
         put("sha256", JsonPrimitive(sha256))
@@ -184,7 +203,64 @@ suspend fun MpdApi.fileCheck(
     val text = post(api(baseUrl, "album", space, album, "file-check"), jsonBody(body))
     val obj = json.parseToJsonElement(text).jsonObject
     val da = (obj["duplicate"] as? JsonPrimitive)?.content == "true"
-    if (da) (obj["filename"] as? JsonPrimitive)?.takeIf { it.isString }?.content else null
+    FileCheck(
+        name = if (da) (obj["filename"] as? JsonPrimitive)?.takeIf { it.isString }?.content else null,
+        teilStand = (obj["offset"] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toLongOrNull(),
+    )
+}
+
+/** Der Rest einer Datei ab [ab], ohne sie in den Speicher zu laden. */
+private class DateiAb(
+    private val datei: java.io.File,
+    private val ab: Long,
+    private val typ: okhttp3.MediaType,
+) : okhttp3.RequestBody() {
+    override fun contentType() = typ
+    override fun contentLength() = datei.length() - ab
+    override fun writeTo(sink: okio.BufferedSink) {
+        java.io.RandomAccessFile(datei, "r").use { raf ->
+            raf.seek(ab)
+            val puffer = ByteArray(1 shl 16)
+            while (true) {
+                val n = raf.read(puffer)
+                if (n < 0) break
+                sink.write(puffer, 0, n)
+            }
+        }
+    }
+}
+
+/**
+ * PATCH /api/album/{space}/{album}/file/{filename} — Upload in Teilen
+ * (Server ab 3.0.551): schickt die Datei ab Byte [ab] bis zum Ende. Der
+ * Server behaelt, was ankommt, auch wenn die Verbindung abbricht; der
+ * naechste Versuch fragt den Stand ([fileCheck]) und schickt den Rest.
+ * Muster tus 1.0: `Upload-Offset`, `Upload-Length`, 409 bei falschem Stand.
+ *
+ * Kommt die Antwort, ist die Datei vollstaendig, geprueft und abgelegt.
+ */
+suspend fun MpdApi.uploadFileAb(
+    baseUrl: String,
+    space: String,
+    album: String,
+    filename: String,
+    file: java.io.File,
+    sha256: String,
+    ab: Long,
+): UploadAntwort = withContext(Dispatchers.IO) {
+    val text = run(
+        okhttp3.Request.Builder()
+            .url(api(baseUrl, "album", space, album, "file", filename))
+            .header("X-MPD-SHA256", sha256)
+            .header("Upload-Length", file.length().toString())
+            .header("Upload-Offset", ab.toString())
+            .patch(DateiAb(file, ab, "application/offset+octet-stream".toMediaType()))
+            .build(),
+        // Nach dem letzten Byte rechnet der Server die Pruefsumme ueber die
+        // ganze Datei und schreibt durch: bei 2 GB dauert das.
+        longRunClient,
+    )
+    uploadAntwort(text, filename)
 }
 
 /**
