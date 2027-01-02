@@ -107,7 +107,22 @@ suspend fun MpdApi.uploadFile(
     filename: String,
     file: java.io.File,
 ): Unit = withContext(Dispatchers.IO) {
-    val mime = when (filename.substringAfterLast('.').lowercase()) {
+    put(api(baseUrl, "album", space, album, "file", filename), file.asRequestBody(mimeFuer(filename).toMediaType()))
+    Unit
+}
+
+/** Antwort des Uploads, soweit der Upload-Baustein sie braucht. */
+data class UploadAntwort(
+    /** Name auf dem Server; kann vom angefragten abweichen (Ausweichname, Dublette). */
+    val filename: String,
+    /** Vom Server gerechnete Pruefsumme; null bei Servern vor 3.0.550. */
+    val sha256: String?,
+    /** Der Inhalt lag schon da, nichts wurde geschrieben. */
+    val duplicate: Boolean,
+)
+
+private fun mimeFuer(filename: String): String =
+    when (filename.substringAfterLast('.').lowercase()) {
         "jpg", "jpeg" -> "image/jpeg"
         "png" -> "image/png"
         "heic" -> "image/heic"
@@ -116,8 +131,60 @@ suspend fun MpdApi.uploadFile(
         "mov" -> "video/quicktime"
         else -> "application/octet-stream"
     }
-    put(api(baseUrl, "album", space, album, "file", filename), file.asRequestBody(mime.toMediaType()))
-    Unit
+
+/**
+ * PUT mit Kopf `X-MPD-SHA256` (Server ab 3.0.550): Der Server vergleicht,
+ * was er geschrieben hat (422 bei Abweichung, nichts wird abgelegt),
+ * erkennt vorhandenen Inhalt (`duplicate`) und vergibt bei belegtem Namen
+ * selbst den Ausweichnamen. Ein aelterer Server uebergeht den Kopf und
+ * antwortet ohne `sha256`.
+ */
+suspend fun MpdApi.uploadFileGeprueft(
+    baseUrl: String,
+    space: String,
+    album: String,
+    filename: String,
+    file: java.io.File,
+    sha256: String,
+): UploadAntwort = withContext(Dispatchers.IO) {
+    val text = run(
+        okhttp3.Request.Builder()
+            .url(api(baseUrl, "album", space, album, "file", filename))
+            .header("X-MPD-SHA256", sha256)
+            .put(file.asRequestBody(mimeFuer(filename).toMediaType()))
+            .build(),
+    )
+    val obj = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
+    fun feld(name: String) = obj?.get(name)?.let { it as? JsonPrimitive }?.takeIf { it.isString }?.content
+    UploadAntwort(
+        filename = feld("filename") ?: filename,
+        sha256 = feld("sha256")?.lowercase(),
+        duplicate = obj?.get("duplicate")?.let { it as? JsonPrimitive }?.content == "true",
+    )
+}
+
+/**
+ * POST /api/album/{space}/{album}/file-check — Vorabfrage: Liegt genau
+ * dieser Inhalt im Ordner schon unter `filename` oder einem seiner
+ * Ausweichnamen? Liefert den Namen auf dem Server oder null.
+ */
+suspend fun MpdApi.fileCheck(
+    baseUrl: String,
+    space: String,
+    album: String,
+    filename: String,
+    sha256: String,
+    size: Long,
+): String? = withContext(Dispatchers.IO) {
+    val body = buildJsonObject {
+        put("filename", JsonPrimitive(filename))
+        put("sha256", JsonPrimitive(sha256))
+        put("size", JsonPrimitive(size))
+    }
+    val text = post(api(baseUrl, "album", space, album, "file-check"), jsonBody(body))
+    val obj = json.parseToJsonElement(text).jsonObject
+    val da = (obj["duplicate"] as? JsonPrimitive)?.content == "true"
+    if (da) (obj["filename"] as? JsonPrimitive)?.takeIf { it.isString }?.content else null
 }
 
 /**

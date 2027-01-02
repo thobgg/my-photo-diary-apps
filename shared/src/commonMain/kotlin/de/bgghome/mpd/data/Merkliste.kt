@@ -17,8 +17,13 @@ import java.security.MessageDigest
  * sie wegzuwerfen hiesse aber, alles noch einmal hochzuladen, und der
  * Server legte jede dieser Dateien als Dublette „-2" ab.
  *
- * Eine Zeile darf nach dem Schluessel weitere Felder tragen
- * (`schluessel|…`); gelesen wird nur der Schluessel.
+ * Eine Zeile ist `schluessel` (gesichert, ohne Beleg) oder
+ * `schluessel|sha256|name-auf-dem-server` (der Server hat genau diese
+ * Pruefsumme bestaetigt). Nur die zweite Sorte darf „Speicherplatz
+ * freigeben" anbieten.
+ *
+ * Dieselbe Bindung an Server und Konto gilt fuer die Liste der
+ * abgelehnten Aufnahmen und das Buch der PC-Ordner ([praefix]).
  */
 internal object Merkliste {
 
@@ -26,10 +31,10 @@ internal object Merkliste {
     const val ALT = "backup-ledger.txt"
 
     /** Dateiname fuer genau diesen Server und dieses Konto. */
-    fun dateiname(baseUrl: String, konto: String): String {
+    fun dateiname(baseUrl: String, konto: String, praefix: String = "backup-ledger"): String {
         val wer = baseUrl.trim().trimEnd('/') + "\n" + konto.trim()
         val hash = MessageDigest.getInstance("SHA-256").digest(wer.toByteArray(Charsets.UTF_8))
-        return "backup-ledger-" + hash.take(8).joinToString("") { "%02x".format(it) } + ".txt"
+        return "$praefix-" + hash.take(8).joinToString("") { "%02x".format(it) } + ".txt"
     }
 
     /**
@@ -38,10 +43,15 @@ internal object Merkliste {
      * was als gesichert gelten duerfte).
      */
     @Synchronized
-    fun datei(ordner: File, baseUrl: String?, konto: String?): File? {
+    fun datei(
+        ordner: File,
+        baseUrl: String?,
+        konto: String?,
+        praefix: String = "backup-ledger",
+    ): File? {
         if (baseUrl.isNullOrBlank() || konto.isNullOrBlank()) return null
-        val ziel = File(ordner, dateiname(baseUrl, konto))
-        val alt = File(ordner, ALT)
+        val ziel = File(ordner, dateiname(baseUrl, konto, praefix))
+        val alt = File(ordner, "$praefix.txt")
         if (alt.isFile && (ziel.exists() || !alt.renameTo(ziel))) {
             ziel.appendText(alt.readText())
             alt.delete()
@@ -57,7 +67,44 @@ internal object Merkliste {
         }
     }
 
-    fun eintragen(datei: File, schluessel: String) {
-        datei.appendText("$schluessel\n")
+    /**
+     * Die Zeilen unveraendert: fuer Listen, deren Eintraege selbst einen
+     * senkrechten Strich enthalten duerfen (Dateipfade am PC, „schluessel|
+     * dateiname" der abgelehnten Aufnahmen).
+     */
+    fun zeilen(datei: File?): List<String> {
+        if (datei == null || !datei.isFile) return emptyList()
+        return runCatching { datei.readLines().filter { it.isNotBlank() } }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Schluessel → Name auf dem Server, nur fuer Eintraege mit bestaetigter
+     * Pruefsumme.
+     */
+    fun bestaetigt(datei: File?): Map<String, String> {
+        if (datei == null || !datei.isFile) return emptyMap()
+        val aus = HashMap<String, String>()
+        for (zeile in datei.readLines()) {
+            val teile = zeile.split('|')
+            if (teile.size < 3) continue
+            val schluessel = teile[0].trim()
+            val name = teile[2].trim()
+            if (schluessel.isNotEmpty() && name.isNotEmpty() && Pruefsumme.gueltig(teile[1].trim())) {
+                aus[schluessel] = name
+            }
+        }
+        return aus
+    }
+
+    /**
+     * Vermerken. Mit [sha256] und [serverName] nur, wenn der Server die
+     * Pruefsumme bestaetigt hat; sonst die nackte Zeile.
+     */
+    fun eintragen(datei: File, schluessel: String, sha256: String? = null, serverName: String? = null) {
+        datei.parentFile?.mkdirs()
+        val zeile = if (Pruefsumme.gueltig(sha256) && !serverName.isNullOrBlank() && '|' !in serverName) {
+            "$schluessel|$sha256|$serverName"
+        } else schluessel
+        datei.appendText("$zeile\n")
     }
 }

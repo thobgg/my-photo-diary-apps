@@ -17,10 +17,8 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.sync.withLock
 import de.bgghome.mpd.api.MpdApi
-import de.bgghome.mpd.api.MpdHttpException
 import java.io.File
 import java.util.concurrent.TimeUnit
-import de.bgghome.mpd.api.uploadFile
 import de.bgghome.mpd.sichereJetzt
 
 /*
@@ -31,8 +29,10 @@ import de.bgghome.mpd.sichereJetzt
  * nach App-Tod/Neustart, wahlweise nur WLAN (Default) oder jedes Netz.
  * Lokale Buchfuehrung (Merkliste, je Server und Konto, eine MediaStore-id
  * je Zeile) verhindert Doppel-Uploads — der Server prueft nur den Zielordner, und
- * nach dem Einsortieren waere die Datei dort weg. 409 = Namenskollision
- * → Suffix -2… Ein einziger eindeutiger Job (KEEP).
+ * nach dem Einsortieren waere die Datei dort weg. Der Upload selbst
+ * laeuft ueber den gemeinsamen Baustein [Hochlader] (Pruefsumme,
+ * Dubletten am Inhalt, Ausweichname vom Server). Ein einziger
+ * eindeutiger Job (KEEP).
  * Eine eigene MPD-Kamera gibt es seit 02.09. abends NICHT mehr
  * (unbrauchbar gegen die Samsung-UI) — fotografiert wird normal,
  * das Backup holt es ab.
@@ -46,13 +46,16 @@ class UploadWorker(
         val settings = SettingsStore(applicationContext)
         val baseUrl = settings.baseUrl ?: return Result.success()
         val api = MpdApi(settings)
+        // Ein Baustein fuer den ganzen Lauf: er merkt sich, ob der Server
+        // die Pruefsumme kennt.
+        val hochlader = Hochlader(ServerZiel(api, baseUrl))
         var allDone = true
 
         // Zuerst der Eingang: hereingereichte Dateien („Teilen mit MPD").
         // Bei jedem Lauf und auch bei ausgeschaltetem Kamera-Backup: wer
         // teilt, hat es verlangt.
         backupLock.withLock {
-            if (uploadEingang(api, baseUrl, settings) { allDone = false } > 0) {
+            if (uploadEingang(hochlader, settings) { allDone = false } > 0) {
                 settings.backupLastRun = System.currentTimeMillis()
             }
         }
@@ -63,7 +66,7 @@ class UploadWorker(
         val nurDiese = inputData.getStringArray(KEY_IDS)?.toSet()
         if (nurDiese != null) {
             backupLock.withLock {
-                backupCameraRoll(api, baseUrl, settings, nurDiese) { allDone = false }
+                backupCameraRoll(hochlader, baseUrl, settings, nurDiese) { allDone = false }
                 // Stempeln, damit der Zeitstrahl beim naechsten Hinsehen
                 // nachlaedt und die Wolke verschwindet.
                 settings.backupLastRun = System.currentTimeMillis()
@@ -91,7 +94,7 @@ class UploadWorker(
             // wartet und liest die Merkliste danach NEU; dann ist die
             // Aufnahme darin und wird uebersprungen.
             backupLock.withLock {
-                backupCameraRoll(api, baseUrl, settings, null) { allDone = false }
+                backupCameraRoll(hochlader, baseUrl, settings, null) { allDone = false }
                 settings.backupLastRun = System.currentTimeMillis()
             }
         }
@@ -101,55 +104,6 @@ class UploadWorker(
         if (settings.backupEnabled) watchMedia(applicationContext)
 
         return if (allDone) Result.success() else Result.retry()
-    }
-
-    /**
-     * REJECTED = der Server nimmt genau diese Datei nie an (Format, Name,
-     * Groesse). Der Unterschied zu SKIP ist nicht kosmetisch: ohne ihn
-     * wurde eine abgelehnte Aufnahme bei JEDEM Lauf erneut vollstaendig
-     * hochgeladen, bis der Server sie wieder ablehnte — fuer immer.
-     * Gefunden am 07.09.2026 beim Nachdenken ueber fremde Installationen:
-     * eine einzige RAW-Datei im Kameraordner genuegt, und das Backup
-     * meldet dauerhaft einen Fehler, der nie verschwindet.
-     */
-    private enum class UploadResult { OK, RETRY, SKIP, REJECTED }
-
-    /** 409 = Kollision → -2, -3 … bis -6; Netzfehler → RETRY. */
-    private suspend fun uploadWithSuffix(
-        api: MpdApi,
-        baseUrl: String,
-        space: String,
-        album: String,
-        name: String,
-        file: File,
-    ): UploadResult {
-        val dot = name.lastIndexOf('.')
-        val stem = if (dot > 0) name.substring(0, dot) else name
-        val ext = if (dot > 0) name.substring(dot) else ".jpg"
-        var attempt = 1
-        while (attempt <= 6) {
-            val candidate = if (attempt == 1) name else "$stem-$attempt$ext"
-            try {
-                api.uploadFile(baseUrl, space, album, candidate, file)
-                return UploadResult.OK
-            } catch (e: MpdHttpException) {
-                if (e.code == 409) { attempt++; continue }
-                // 415 unbekannte Endung, 400 unbrauchbarer Name, 413 zu
-                // gross — alle drei aendern sich nicht dadurch, dass man
-                // es nochmal versucht. 403 dagegen schon (Rechte koennen
-                // sich aendern), und 5xx erst recht.
-                if (e.code == 415 || e.code == 400 || e.code == 413) {
-                    lastError = e.detail
-                    return UploadResult.REJECTED
-                }
-                lastError = e.detail
-                return UploadResult.SKIP
-            } catch (e: java.io.IOException) {
-                return UploadResult.RETRY
-            }
-        }
-        lastError = "Namenskollision nicht aufloesbar: $name"
-        return UploadResult.SKIP
     }
 
     /**
@@ -163,8 +117,7 @@ class UploadWorker(
      * Lauf wieder versucht.
      */
     private suspend fun uploadEingang(
-        api: MpdApi,
-        baseUrl: String,
+        hochlader: Hochlader,
         settings: SettingsStore,
         onRetry: () -> Unit,
     ): Int {
@@ -178,11 +131,18 @@ class UploadWorker(
         var abgelehnt = 0
         for (e in wartend) {
             val (name, album) = Uploadname.fuer(e.datei, e.istVideo, e.ext, e.mediathekMs, suffix)
-            when (uploadWithSuffix(api, baseUrl, space, album, name, e.datei)) {
-                UploadResult.OK -> { e.datei.delete(); angekommen++ }
-                UploadResult.RETRY -> { onRetry(); return angekommen }
-                UploadResult.SKIP -> Unit
-                UploadResult.REJECTED -> { e.datei.delete(); abgelehnt++ }
+            // Nicht lesbar (eben geloescht, Speicher voll): bleibt fuer den
+            // naechsten Lauf liegen, die anderen gehen trotzdem hoch.
+            val sha256 = try {
+                Pruefsumme.von(e.datei)
+            } catch (ex: java.io.IOException) {
+                continue
+            }
+            when (val r = hochlader.sichere(space, album, name, e.datei, sha256)) {
+                is Hochlader.Ergebnis.Gesichert -> { e.datei.delete(); angekommen++ }
+                Hochlader.Ergebnis.NetzWeg -> { onRetry(); return angekommen }
+                is Hochlader.Ergebnis.Fehler -> lastError = r.grund
+                is Hochlader.Ergebnis.Abgelehnt -> { e.datei.delete(); abgelehnt++ }
             }
         }
         if (abgelehnt > 0) {
@@ -207,7 +167,7 @@ class UploadWorker(
      * ausdrueckliche Anforderung gelten die Filter deshalb nicht.
      */
     private suspend fun backupCameraRoll(
-        api: MpdApi,
+        hochlader: Hochlader,
         baseUrl: String,
         settings: SettingsStore,
         nurDiese: Set<String>?,
@@ -224,12 +184,14 @@ class UploadWorker(
         // Aufnahme dort einzutragen waere eine Luege — sie saehe gesichert
         // aus und duerfte geloescht werden. Sie gehoert in eine eigene
         // Liste: nicht nochmal versuchen, aber auch nicht gesichert.
-        val rejectedFile = File(applicationContext.filesDir, REJECTED_FILE)
-        val rejected = if (rejectedFile.isFile) {
-            rejectedFile.readLines().mapNotNull {
-                it.substringBefore('|').takeIf(String::isNotBlank)
-            }.toMutableSet()
-        } else mutableSetOf()
+        // Wie die Merkliste je Server und Konto: was der eine Server
+        // ablehnt, nimmt ein anderer vielleicht an.
+        val rejectedFile = Merkliste.datei(
+            applicationContext.filesDir, baseUrl, settings.lastUser, REJECTED,
+        ) ?: return
+        val rejected = Merkliste.zeilen(rejectedFile).mapNotNullTo(mutableSetOf()) {
+            it.substringBefore('|').takeIf(String::isNotBlank)
+        }
         var neuAbgelehnt = 0
         // Ohne das Recht auf den Aufnahmeort gibt Android jede Aufnahme
         // nur mit genulltem Ort heraus. Dann wird nichts gesichert: die
@@ -305,9 +267,11 @@ class UploadWorker(
                     try {
                         val uri = android.content.ContentUris
                             .withAppendedId(collection, id)
-                        try {
+                        // Kopieren und Pruefsumme in einem Lesedurchgang:
+                        // gerechnet ueber genau die Bytes, die hochgehen.
+                        val sha256 = try {
                             Originalzugriff.oeffneOriginal(applicationContext, uri)?.use { input ->
-                                tmp.outputStream().use { input.copyTo(it) }
+                                Pruefsumme.kopiere(input, tmp)
                             } ?: continue
                         } catch (e: Originalzugriff.KeinOriginal) {
                             // Nicht hochladen, nicht vermerken: die Aufnahme
@@ -321,15 +285,23 @@ class UploadWorker(
                         // Name erst jetzt, aus der Datei, die hochgeht.
                         val (remoteName, album) =
                             Uploadname.fuer(tmp, isVideo, ext, takenMs, suffix)
-                        when (uploadWithSuffix(api, baseUrl, space, album, remoteName, tmp)) {
-                            UploadResult.OK -> {
+                        when (val r = hochlader.sichere(space, album, remoteName, tmp, sha256)) {
+                            is Hochlader.Ergebnis.Gesichert -> {
+                                // Mit Pruefsumme und Servername nur, wenn
+                                // der Server sie bestaetigt hat; sonst die
+                                // nackte Zeile (gesichert, nicht freigebbar).
                                 ledger.add(key)
-                                Merkliste.eintragen(ledgerFile, key)
+                                Merkliste.eintragen(ledgerFile, key, r.sha256, r.name)
                                 settings.backupUploaded = settings.backupUploaded + 1
                             }
-                            UploadResult.RETRY -> { onRetry(); return }
-                            UploadResult.SKIP -> Unit
-                            UploadResult.REJECTED -> {
+                            Hochlader.Ergebnis.NetzWeg -> { onRetry(); return }
+                            is Hochlader.Ergebnis.Fehler -> lastError = r.grund
+                            // Der Server nimmt genau diese Datei nie an
+                            // (Format, Name, Groesse). Ohne die eigene
+                            // Liste wurde sie bei JEDEM Lauf erneut ganz
+                            // hochgeladen, fuer immer (07.09.2026).
+                            is Hochlader.Ergebnis.Abgelehnt -> {
+                                lastError = r.grund
                                 rejected.add(key)
                                 rejectedFile.appendText("$key|$displayName\n")
                                 neuAbgelehnt++
@@ -359,23 +331,24 @@ class UploadWorker(
         /** Letzter Upload-Fehlertext — die UI liest ihn beim Refresh. */
         @Volatile var lastError: String? = null
 
-        /** Dauerhaft abgelehnte Aufnahmen, „<schluessel>|<dateiname>" je Zeile. */
-        internal const val REJECTED_FILE = "backup-rejected.txt"
+        /** Dauerhaft abgelehnte Aufnahmen, „<schluessel>|<dateiname>" je
+         *  Zeile, je Server und Konto (Merkliste mit diesem Vornamen). */
+        internal const val REJECTED = "backup-rejected"
+
+        private fun rejectedFile(context: Context): File? {
+            val settings = SettingsStore(context)
+            return Merkliste.datei(context.filesDir, settings.baseUrl, settings.lastUser, REJECTED)
+        }
 
         /**
          * Dateinamen der Aufnahmen, die der Server nicht annimmt — fuer
          * die Einstellungen. Ohne diese Liste waere die Ablehnung genau
          * das, was sie vorher war: unsichtbar.
          */
-        fun rejectedNames(context: Context): List<String> {
-            val f = File(context.filesDir, REJECTED_FILE)
-            if (!f.isFile) return emptyList()
-            return runCatching {
-                f.readLines().mapNotNull {
-                    it.substringAfter('|', "").takeIf(String::isNotBlank)
-                }
-            }.getOrDefault(emptyList())
-        }
+        fun rejectedNames(context: Context): List<String> =
+            Merkliste.zeilen(rejectedFile(context)).mapNotNull {
+                it.substringAfter('|', "").takeIf(String::isNotBlank)
+            }
 
         /**
          * Liste leeren, damit es beim naechsten Lauf noch einmal versucht
@@ -385,7 +358,7 @@ class UploadWorker(
          * gebaut ist.
          */
         fun clearRejected(context: Context) {
-            File(context.filesDir, REJECTED_FILE).delete()
+            rejectedFile(context)?.delete()
             lastError = null
         }
 
