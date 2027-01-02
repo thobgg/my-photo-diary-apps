@@ -249,6 +249,7 @@
     <!-- Speicherplatz freigeben (08.09.2026): gesicherte Aufnahmen vom Geraet in den Papierkorb -->
     <string name="settings_free_space_title">Free up space</string>
     <string name="settings_free_space_none">Nothing to free up — what is on the device is not backed up yet.</string>
+    <string name="settings_free_space_locked">Locked until the app can confirm every backup by checksum. Until then everything stays on the device.</string>
     <string name="settings_free_space_action">Free up</string>
     <string name="settings_free_space_confirm_title">Free up space?</string>
     <plurals name="settings_free_space_hint_n">

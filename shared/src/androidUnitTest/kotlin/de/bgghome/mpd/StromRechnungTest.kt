@@ -26,7 +26,7 @@ class StromRechnungTest {
     @Test fun ohneGeraetBleibtDerServerbestandUnveraendert() {
         val r = berechneStrom(oben, emptyList(), emptySet(), filter = null)
         assertSame(oben, r.feed)
-        assertEquals(emptyList<TimelineItem>(), r.gesichertAufGeraet)
+        assertEquals(emptyList<TimelineItem>(), r.freigebbar)
     }
 
     @Test fun gesicherteAufnahmeErscheintNichtDoppelt() {
@@ -34,21 +34,48 @@ class StromRechnungTest {
         val aufGeraet = lokal("20260621_112430.jpg", "2026-06-21T11:24:30", "k1")
         val r = berechneStrom(oben, listOf(aufGeraet), emptySet(), filter = null)
         assertEquals(oben, r.feed)
-        assertEquals(listOf(aufGeraet), r.gesichertAufGeraet)
+        // Gesichert laut Stempel, aber nicht bestaetigt: bleibt auf dem Geraet.
+        assertEquals(emptyList<TimelineItem>(), r.freigebbar)
     }
 
     @Test fun ungesicherteAufnahmeWirdNachDatumEinsortiert() {
         val neu = lokal("20260620_180000.jpg", "2026-06-20T18:00:00", "k2")
         val r = berechneStrom(oben, listOf(neu), emptySet(), filter = null)
         assertEquals(listOf(oben[0], neu, oben[1]), r.feed)
-        assertEquals(emptyList<TimelineItem>(), r.gesichertAufGeraet)
+        assertEquals(emptyList<TimelineItem>(), r.freigebbar)
     }
 
     @Test fun ledgerZaehltAlsGesichert() {
         val neu = lokal("20260620_180000.jpg", "2026-06-20T18:00:00", "k2")
         val r = berechneStrom(oben, listOf(neu), setOf("k2"), filter = null)
         assertEquals(oben, r.feed)
-        assertEquals(listOf(neu), r.gesichertAufGeraet)
+        // Die Merkliste allein gibt nichts mehr zum Loeschen frei.
+        assertEquals(emptyList<TimelineItem>(), r.freigebbar)
+    }
+
+    // -- Speicherplatz freigeben: nur Bestaetigtes (02.01.2027) -------------
+
+    @Test fun freigebbarIstNurWasDerServerBestaetigtHat() {
+        val perStempel = lokal("20260621_112430.jpg", "2026-06-21T11:24:30", "k1")
+        val perMerkliste = lokal("20260620_180000.jpg", "2026-06-20T18:00:00", "k2")
+        val bestaetigt = lokal("20260619_070000.jpg", "2026-06-19T07:00:00", "k3")
+        val r = berechneStrom(
+            oben, listOf(perStempel, perMerkliste, bestaetigt),
+            ledger = setOf("k2", "k3"), filter = null, bestaetigt = setOf("k3"),
+        )
+        // Im Zeitstrahl gelten alle drei als gesichert …
+        assertEquals(oben, r.feed)
+        // … vom Geraet darf nur die eine.
+        assertEquals(listOf(bestaetigt), r.freigebbar)
+    }
+
+    @Test fun ohneBestaetigungIstFreigebenGesperrt() {
+        val alle = listOf(
+            lokal("20260621_112430.jpg", "2026-06-21T11:24:30", "k1"),
+            lokal("20260620_180000.jpg", "2026-06-20T18:00:00", "k2"),
+        )
+        val r = berechneStrom(oben, alle, ledger = setOf("k1", "k2"), filter = null)
+        assertEquals(emptyList<TimelineItem>(), r.freigebbar)
     }
 
     @Test fun spaceFilterNachDemAbgleich() {
@@ -61,6 +88,6 @@ class StromRechnungTest {
 
         val persoenlich = berechneStrom(oben, listOf(neu, imAnderen), emptySet(), filter = "personal")
         assertEquals(listOf(neu, oben[1]), persoenlich.feed)
-        assertEquals(listOf(imAnderen), persoenlich.gesichertAufGeraet)
+        assertEquals(emptyList<TimelineItem>(), persoenlich.freigebbar)
     }
 }

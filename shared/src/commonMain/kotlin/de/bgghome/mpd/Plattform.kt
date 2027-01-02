@@ -41,6 +41,14 @@ interface Plattform {
     /** Schluessel der bereits gesicherten Geraete-Aufnahmen (Backup-Ledger). */
     fun ledgerKeys(): Set<String> = emptySet()
 
+    /**
+     * Schluessel der Geraete-Aufnahmen, deren Sicherung der Server per
+     * Pruefsumme bestaetigt hat; nur diese bietet „Speicherplatz
+     * freigeben" an. Leer, bis der Upload die Pruefsumme uebertraegt
+     * (UPLOAD.md, Stufe 2): solange ist Freigeben gesperrt.
+     */
+    fun bestaetigteSicherungen(): Set<String> = emptySet()
+
     /** Geraeteordner mit Aufnahmen. */
     fun localFolders(): List<LocalFolder> = emptyList()
 

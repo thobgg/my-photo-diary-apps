@@ -703,6 +703,9 @@ open class AppViewModel(val plattform: Plattform) : ViewModel() {
 
     internal var backupLedger: Set<String> = emptySet()
 
+    /** Per Pruefsumme bestaetigte Sicherungen ([Plattform.bestaetigteSicherungen]). */
+    internal var backupBestaetigt: Set<String> = emptySet()
+
     /**
      * Server-Bestand und Geraet zusammenfuehren. Doppelte zu vermeiden ist
      * die eigentliche Arbeit — eine Aufnahme liegt nach dem Upload zweimal
@@ -724,12 +727,18 @@ open class AppViewModel(val plattform: Plattform) : ViewModel() {
      * wurde nie aufgerufen. Hier werden nur noch die Vergleichsmengen
      * gebaut und hineingereicht.
      */
-    var gesichertAufGeraet by mutableStateOf<List<de.bgghome.mpd.api.TimelineItem>>(emptyList())
+
+    /**
+     * Was „Speicherplatz freigeben" anbieten darf: Geraete-Aufnahmen mit
+     * bestaetigter Sicherung (Regeln.freigebbar). Nicht dasselbe wie
+     * „gilt im Zeitstrahl als gesichert".
+     */
+    var freigebbar by mutableStateOf<List<de.bgghome.mpd.api.TimelineItem>>(emptyList())
         internal set
 
-    /** Bytes der gesicherten Aufnahmen auf dem Geraet (MediaStore.SIZE). */
-    val gesichertBytes: Long
-        get() = gesichertAufGeraet.sumOf { it.size }
+    /** Bytes der freigebbaren Aufnahmen auf dem Geraet (MediaStore.SIZE). */
+    val freigebbarBytes: Long
+        get() = freigebbar.sumOf { it.size }
 
     /**
      * Alle gesicherten Aufnahmen in den Papierkorb des Geraets — ueber

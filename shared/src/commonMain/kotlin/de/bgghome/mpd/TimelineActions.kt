@@ -789,10 +789,12 @@ fun AppViewModel.loadLocalMedia() {
         val hidden = timelineHiddenBuckets
         val found = plattform.scanLocalMedia(hidden)
         val ledger = plattform.ledgerKeys()
+        val bestaetigt = plattform.bestaetigteSicherungen()
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
             localItems.clear()
             localItems.addAll(found)
             backupLedger = ledger
+            backupBestaetigt = bestaetigt
             rebuildTimelineFeed()
         }
     }
@@ -802,7 +804,7 @@ fun AppViewModel.loadLocalMedia() {
  *  „Speicherplatz freigeben". */
 internal class StromErgebnis(
     val feed: List<de.bgghome.mpd.api.TimelineItem>,
-    val gesichertAufGeraet: List<de.bgghome.mpd.api.TimelineItem>,
+    val freigebbar: List<de.bgghome.mpd.api.TimelineItem>,
 )
 
 /**
@@ -815,6 +817,7 @@ internal fun berechneStrom(
     lokal: List<de.bgghome.mpd.api.TimelineItem>,
     ledger: Set<String>,
     filter: String?,
+    bestaetigt: Set<String> = emptySet(),
 ): StromErgebnis {
     val serverNameDay = HashSet<String>(serverItems.size * 2)
     val serverStamps = HashSet<String>(serverItems.size * 2)
@@ -839,23 +842,27 @@ internal fun berechneStrom(
     val server = if (filter == null) serverItems else serverItems.filter { it.space == filter }
     val geraet = if (filter == "shared") emptyList() else onlyOnDevice
     val feed = if (geraet.isEmpty()) server else (server + geraet).sortedByDescending { it.date }
-    // Das Gegenstueck: was auf dem Geraet liegt UND nachweislich oben
-    // ist — die Menge fuer „Speicherplatz freigeben". Bewusst aus
-    // derselben Rechnung wie der Strom, nie eine zweite Regel.
-    val nurGeraet = onlyOnDevice.mapTo(HashSet()) { it.localKey }
-    return StromErgebnis(feed, lokal.filter { it.localKey !in nurGeraet })
+    // Die Menge fuer „Speicherplatz freigeben". Bis 1.26.4 war das
+    // alles, was der Strom als gesichert ansah; seit 02.01.2027 nur, was
+    // der Server per Pruefsumme bestaetigt hat (Regeln.freigebbar).
+    return StromErgebnis(
+        feed,
+        de.bgghome.mpd.data.Regeln.freigebbar(lokal, bestaetigt) { it.localKey },
+    )
 }
 
 private fun AppViewModel.uebernimmStrom(ergebnis: StromErgebnis) {
     timelineFeed.clear()
     timelineFeed.addAll(ergebnis.feed)
-    gesichertAufGeraet = ergebnis.gesichertAufGeraet
+    freigebbar = ergebnis.freigebbar
     timelineFeedVersion++
 }
 
 fun AppViewModel.rebuildTimelineFeed() {
     stromLauf++
-    uebernimmStrom(berechneStrom(timelineItems.toList(), localItems.toList(), backupLedger, _spaceFilter))
+    uebernimmStrom(
+        berechneStrom(timelineItems.toList(), localItems.toList(), backupLedger, _spaceFilter, backupBestaetigt),
+    )
 }
 
 /**
@@ -874,8 +881,9 @@ internal suspend fun AppViewModel.rebuildTimelineFeedImHintergrund() {
     val lokal = localItems.toList()
     val ledger = backupLedger
     val filter = _spaceFilter
+    val bestaetigt = backupBestaetigt
     val ergebnis = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-        berechneStrom(server, lokal, ledger, filter)
+        berechneStrom(server, lokal, ledger, filter, bestaetigt)
     }
     if (lauf == stromLauf) uebernimmStrom(ergebnis)
 }
@@ -883,13 +891,13 @@ internal suspend fun AppViewModel.rebuildTimelineFeedImHintergrund() {
 /**
  * Geraete-Aufnahmen, die schon auf der NAS liegen — Google Fotos'
  * „Speicherplatz freigeben" (08.09.2026, Galerie-Prueffrage:
- * koennte jemand danach Google Fotos deinstallieren?). Nur was das
- * Ledger, der Sekundenstempel oder Name+Tag als gesichert erkennt;
- * nichts wird geraten.
+ * koennte jemand danach Google Fotos deinstallieren?). Seit 02.01.2027
+ * nur, was der Server per Pruefsumme bestaetigt hat; Merkliste,
+ * Sekundenstempel und Name+Tag genuegen dafuer nicht mehr.
  */
 
 fun AppViewModel.speicherFreigeben() {
-    val uris = gesichertAufGeraet.mapNotNull { it.localUri }
+    val uris = freigebbar.mapNotNull { it.localUri }
     if (uris.isEmpty()) return
     pendingTrash = uris
 }

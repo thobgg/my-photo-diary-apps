@@ -129,6 +129,26 @@ internal object Regeln {
             nameTag(it) !in serverNameTag
     }
 
+    /**
+     * Welche Geraete-Aufnahmen darf „Speicherplatz freigeben" anbieten?
+     *
+     * Nur solche mit BESTAETIGTER Sicherung: Der Server hat dieselbe
+     * Pruefsumme gemeldet, die das Geraet ueber das unveraenderte Original
+     * gerechnet hat. Bis 1.26.4 genuegte, was [nurAufDemGeraet] als
+     * gesichert ansieht (Merkliste, Sekundenstempel, Name+Tag), ohne
+     * jeden Vergleich des Inhalts. So wurden Originale zum Loeschen
+     * angeboten, deren Kopie auf der NAS den Aufnahmeort verloren hatte
+     * (UPLOAD.md, A3; entschieden 02.01.2027).
+     *
+     * „Gesichert" im Zeitstrahl und „darf vom Geraet" sind damit zwei
+     * Fragen: die erste darf sich irren, die zweite nicht.
+     */
+    fun <T> freigebbar(
+        lokal: List<T>,
+        bestaetigt: Set<String>,
+        schluessel: (T) -> String,
+    ): List<T> = if (bestaetigt.isEmpty()) emptyList() else lokal.filter { schluessel(it) in bestaetigt }
+
     /** Vergleichsschluessel „dateiname|tag", einheitlich kleingeschrieben. */
     fun nameTagSchluessel(dateiname: String, datum: String): String =
         dateiname.lowercase() + "|" + datum.take(10)
