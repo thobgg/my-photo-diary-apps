@@ -38,6 +38,14 @@
         <item quantity="other">%1$d Aufnahmen nimmt der Server nicht an</item>
     </plurals>
     <string name="backup_rejected_hint"> (Format, Name oder Größe). Einstellungen → Kamera-Backup zeigt, welche.</string>
+    <!-- Sicherung nur mit unveraendertem Original (02.01.2027) -->
+    <string name="backup_paused_no_original">Sicherung angehalten: Android gibt die Aufnahmen nur ohne Aufnahmeort heraus, solange das Recht dafür fehlt.</string>
+    <string name="backup_paused_where"> Einstellungen → Kamera-Backup.</string>
+    <string name="backup_paused_allow">Erlauben</string>
+    <plurals name="backup_no_original_n">
+        <item quantity="one">Eine Aufnahme nicht gesichert: Android gibt das unveränderte Original nicht heraus.</item>
+        <item quantity="other">%1$d Aufnahmen nicht gesichert: Android gibt das unveränderte Original nicht heraus.</item>
+    </plurals>
     <string name="edit_err_unreadable">Bild nicht lesbar</string>
     <string name="edit_err_failed">Bearbeiten fehlgeschlagen</string>
     <string name="exif_err_unreadable">EXIF nicht lesbar</string>

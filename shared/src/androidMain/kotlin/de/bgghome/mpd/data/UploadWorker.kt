@@ -180,6 +180,16 @@ class UploadWorker(
             }.toMutableSet()
         } else mutableSetOf()
         var neuAbgelehnt = 0
+        // Ohne das Recht auf den Aufnahmeort gibt Android jede Aufnahme
+        // nur mit genulltem Ort heraus. Dann wird nichts gesichert: die
+        // Aufnahmen bleiben „nicht gesichert", der Grund steht im
+        // Kamera-Backup-Dialog (Entscheidung 02.01.2027).
+        if (Originalzugriff.sicherungAngehalten(applicationContext)) {
+            lastError = Texte.t(Res.string.backup_paused_no_original) +
+                Texte.t(Res.string.backup_paused_where)
+            return
+        }
+        var ohneOriginal = 0
         val sinceSec = settings.backupSince / 1000
         val space = if (settings.backupPrivat) "personal" else "shared"
         val suffix = settings.lastUser?.firstOrNull()?.lowercaseChar() ?: 'x'
@@ -247,9 +257,19 @@ class UploadWorker(
                     try {
                         val uri = android.content.ContentUris
                             .withAppendedId(collection, id)
-                        Originalzugriff.oeffnen(applicationContext, uri)?.use { input ->
-                            tmp.outputStream().use { input.copyTo(it) }
-                        } ?: continue
+                        try {
+                            Originalzugriff.oeffneOriginal(applicationContext, uri)?.use { input ->
+                                tmp.outputStream().use { input.copyTo(it) }
+                            } ?: continue
+                        } catch (e: Originalzugriff.KeinOriginal) {
+                            // Nicht hochladen, nicht vermerken: die Aufnahme
+                            // bleibt ungesichert und wird beim naechsten
+                            // Lauf wieder versucht.
+                            ohneOriginal++
+                            continue
+                        } catch (e: java.io.FileNotFoundException) {
+                            continue // seit der Abfrage vom Geraet verschwunden
+                        }
                         when (uploadWithSuffix(api, baseUrl, space, album, remoteName, tmp)) {
                             UploadResult.OK -> {
                                 ledger.add(key)
@@ -271,6 +291,9 @@ class UploadWorker(
             }
         }
 
+        if (ohneOriginal > 0) {
+            lastError = Texte.plural(Res.plurals.backup_no_original_n, ohneOriginal)
+        }
         if (neuAbgelehnt > 0) {
             // Eine Zahl statt der rohen Servermeldung, und nur wenn in
             // DIESEM Lauf etwas dazukam. Vorher stand hier bei jedem Lauf

@@ -48,9 +48,11 @@ object Originalzugriff {
         }
 
     /**
-     * Oeffnet das Original; verweigert das System es trotz Recht (die Doku
-     * gibt keine Zusage), bleibt der bisherige Weg, damit eine Sicherung
-     * nicht an der Ortsangabe scheitert.
+     * Fuer Anzeige und Lesen am Geraet (Info-Blatt): das Original, und
+     * wenn das System es nicht hergibt, die Fassung, die es hergibt. Hier
+     * verlaesst nichts das Geraet.
+     *
+     * NICHT fuer den Upload: dafuer [oeffneOriginal].
      */
     fun oeffnen(context: Context, uri: Uri): InputStream? {
         val original = uri(context, uri)
@@ -64,4 +66,53 @@ object Originalzugriff {
         }
         return context.contentResolver.openInputStream(uri)
     }
+
+    /** Warum das System die unveraenderte Datei nicht hergibt. */
+    enum class Grund {
+        /** ACCESS_MEDIA_LOCATION ist nicht erteilt. */
+        RECHT_FEHLT,
+
+        /** Recht ist da, das System lehnt trotzdem ab. */
+        VERWEIGERT,
+    }
+
+    class KeinOriginal(val grund: Grund) : java.io.IOException("kein Original: $grund")
+
+    /**
+     * Fuer alles, was die Datei weitergibt (Sicherung, Teilen an den
+     * Server): das unveraenderte Original oder gar nichts.
+     *
+     * Bis 1.26.4 fiel diese Stelle still auf die Fassung mit genulltem
+     * Aufnahmeort zurueck, wenn das Recht fehlte oder das System
+     * ablehnte: der alte Fehler als Rueckfallweg. Entschieden am
+     * 02.01.2027: lieber nicht gesichert und sichtbar als veraendert
+     * gesichert („exif duerfen nie unbeabsichtigt veraendert werden").
+     *
+     * Eintraege der Mediathek ab Android 10: wirft [KeinOriginal]. Alles
+     * andere (aeltere Systeme, Dateien fremder Apps) kommt, wie es kommt;
+     * dort gibt es nichts zu verlangen. Eine inzwischen geloeschte Datei
+     * bleibt FileNotFoundException.
+     */
+    @Throws(java.io.IOException::class)
+    fun oeffneOriginal(context: Context, uri: Uri): InputStream? {
+        if (!mussVerlangtWerden(uri)) return context.contentResolver.openInputStream(uri)
+        if (!erlaubt(context)) throw KeinOriginal(Grund.RECHT_FEHLT)
+        return try {
+            context.contentResolver.openInputStream(MediaStore.setRequireOriginal(uri))
+        } catch (_: UnsupportedOperationException) {
+            // So meldet das System laut Doku zu setRequireOriginal, dass
+            // es das Original nicht liefern kann.
+            throw KeinOriginal(Grund.VERWEIGERT)
+        } catch (_: SecurityException) {
+            throw KeinOriginal(Grund.VERWEIGERT)
+        }
+    }
+
+    /** Eintrag der Mediathek auf einem System, das Ortsangaben nullt? */
+    fun mussVerlangtWerden(uri: Uri): Boolean =
+        Build.VERSION.SDK_INT >= 29 && uri.authority == MediaStore.AUTHORITY
+
+    /** Haelt eine Sicherung aus der Mediathek gerade an, weil das Recht fehlt? */
+    fun sicherungAngehalten(context: Context): Boolean =
+        Build.VERSION.SDK_INT >= 29 && !erlaubt(context)
 }

@@ -49,6 +49,7 @@ import de.bgghome.mpd.ui.theme.MpdThemeId
 import org.jetbrains.compose.resources.stringResource
 import de.bgghome.mpd.AndroidAppViewModel
 import androidx.compose.ui.platform.LocalContext
+import de.bgghome.mpd.kickUpload
 import de.bgghome.mpd.loadDeviceFolderList
 
 /**
@@ -69,13 +70,26 @@ fun BackupDialog(vm: AndroidAppViewModel, onDismiss: () -> Unit) {
     } else {
         arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE)
     }
+    var angehalten by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(
+            de.bgghome.mpd.data.Originalzugriff.sicherungAngehalten(context),
+        )
+    }
     val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
     ) { grants ->
         // Eingeschaltet wird, sobald die Mediathek lesbar ist. Das Recht
-        // auf den Aufnahmeort wird mit angefragt, entscheidet aber nicht:
-        // ohne es sichert die App wie bis 1.26.3.
+        // auf den Aufnahmeort wird mit angefragt. Fehlt es, bleibt das
+        // Backup eingeschaltet, sichert aber nichts (siehe Hinweis unten).
         if (permissions.all { grants[it] == true }) vm.backup.enable(true)
+        angehalten = de.bgghome.mpd.data.Originalzugriff.sicherungAngehalten(context)
+    }
+    // Nachtraeglich erlauben: danach sofort einen Lauf anstossen.
+    val ortLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        angehalten = de.bgghome.mpd.data.Originalzugriff.sicherungAngehalten(context)
+        if (!angehalten) vm.kickUpload()
     }
 
     androidx.compose.runtime.LaunchedEffect(vm.backup.enabled) {
@@ -114,6 +128,24 @@ fun BackupDialog(vm: AndroidAppViewModel, onDismiss: () -> Unit) {
                             uncheckedThumbColor = colors.muted,
                         ),
                     )
+                }
+                // Angehalten (02.01.2027): ohne das Recht auf den Aufnahmeort
+                // kaeme jede Aufnahme mit genulltem Ort auf die NAS.
+                if (vm.backup.enabled && angehalten) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            stringResource(Res.string.backup_paused_no_original),
+                            Modifier.weight(1f),
+                            color = colors.gold,
+                            fontSize = 13.sp,
+                        )
+                        TextButton(
+                            onClick = { ortLauncher.launch(de.bgghome.mpd.data.Originalzugriff.RECHTE) },
+                        ) { Text(stringResource(Res.string.backup_paused_allow)) }
+                    }
                 }
                 Row(
                     Modifier.fillMaxWidth().padding(top = 4.dp),

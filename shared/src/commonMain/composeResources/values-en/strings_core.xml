@@ -38,6 +38,14 @@
         <item quantity="other">The server rejects %1$d items</item>
     </plurals>
     <string name="backup_rejected_hint"> (format, name or size). Settings → Camera backup shows which ones.</string>
+    <!-- Sicherung nur mit unveraendertem Original (02.01.2027) -->
+    <string name="backup_paused_no_original">Backup paused: Android only hands out photos without their location while the permission for it is missing.</string>
+    <string name="backup_paused_where"> Settings → Camera backup.</string>
+    <string name="backup_paused_allow">Allow</string>
+    <plurals name="backup_no_original_n">
+        <item quantity="one">One item not backed up: Android does not hand out the unmodified original.</item>
+        <item quantity="other">%1$d items not backed up: Android does not hand out the unmodified original.</item>
+    </plurals>
     <string name="edit_err_unreadable">Image not readable</string>
     <string name="edit_err_failed">Editing failed</string>
     <string name="exif_err_unreadable">EXIF not readable</string>

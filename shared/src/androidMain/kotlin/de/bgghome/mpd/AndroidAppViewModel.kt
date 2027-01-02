@@ -95,11 +95,15 @@ class AndroidAppViewModel(app: Application) : AppViewModel(AndroidPlattform(app)
                         context.cacheDir, "incoming.${name.substringAfterLast('.', "jpg")}",
                     )
                     try {
-                        de.bgghome.mpd.data.Originalzugriff.oeffnen(context, uri)?.use { input ->
+                        de.bgghome.mpd.data.Originalzugriff.oeffneOriginal(context, uri)?.use { input ->
                             tmp.outputStream().use { input.copyTo(it) }
                         } ?: continue
                         api.uploadFile(baseUrl, space, album, name, tmp)
                         ok++
+                    } catch (e: de.bgghome.mpd.data.Originalzugriff.KeinOriginal) {
+                        // Vor IOException: lieber nicht sichern als mit
+                        // genulltem Aufnahmeort (02.01.2027).
+                        if (firstError == null) firstError = t(Res.string.backup_paused_no_original)
                     } catch (e: MpdHttpException) {
                         if (firstError == null) firstError = explain(e)
                     } catch (e: IOException) {
