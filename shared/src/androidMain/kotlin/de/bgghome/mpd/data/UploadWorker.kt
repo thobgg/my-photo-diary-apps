@@ -29,8 +29,8 @@ import de.bgghome.mpd.sichereJetzt
  * Camera) ab dem Aktivierungszeitpunkt in den Durchlauf-Ordner (nackte
  * Jahreszahl des Aufnahmezeitpunkts). Laeuft als WorkManager-Job auch
  * nach App-Tod/Neustart, wahlweise nur WLAN (Default) oder jedes Netz.
- * Lokale Buchfuehrung (backup-ledger.txt, eine MediaStore-id je Zeile)
- * verhindert Doppel-Uploads — der Server prueft nur den Zielordner, und
+ * Lokale Buchfuehrung (Merkliste, je Server und Konto, eine MediaStore-id
+ * je Zeile) verhindert Doppel-Uploads — der Server prueft nur den Zielordner, und
  * nach dem Einsortieren waere die Datei dort weg. 409 = Namenskollision
  * → Suffix -2… Ein einziger eindeutiger Job (KEEP).
  * Eine eigene MPD-Kamera gibt es seit 02.09. abends NICHT mehr
@@ -164,10 +164,12 @@ class UploadWorker(
         nurDiese: Set<String>?,
         onRetry: () -> Unit,
     ) {
-        val ledgerFile = File(applicationContext.filesDir, "backup-ledger.txt")
-        val ledger = if (ledgerFile.isFile) {
-            ledgerFile.readLines().toMutableSet()
-        } else mutableSetOf()
+        // Je Server und Konto (Merkliste). Ohne bekannte Anmeldung gibt es
+        // kein Ziel, dem ein Eintrag zugeschrieben werden koennte.
+        val ledgerFile = Merkliste.datei(
+            applicationContext.filesDir, baseUrl, settings.lastUser,
+        ) ?: return
+        val ledger = Merkliste.lesen(ledgerFile).toMutableSet()
         // Zwei getrennte Listen, mit Absicht: das Ledger heisst „liegt auf
         // der NAS" und traegt die Wolke im Zeitstrahl. Eine abgelehnte
         // Aufnahme dort einzutragen waere eine Luege — sie saehe gesichert
@@ -273,7 +275,7 @@ class UploadWorker(
                         when (uploadWithSuffix(api, baseUrl, space, album, remoteName, tmp)) {
                             UploadResult.OK -> {
                                 ledger.add(key)
-                                ledgerFile.appendText("$key\n")
+                                Merkliste.eintragen(ledgerFile, key)
                                 settings.backupUploaded = settings.backupUploaded + 1
                             }
                             UploadResult.RETRY -> { onRetry(); return }

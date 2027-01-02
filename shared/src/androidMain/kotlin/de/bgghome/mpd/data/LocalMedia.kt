@@ -20,10 +20,16 @@ import java.io.File
  */
 object LocalMedia {
 
-    /** "i"/"v" + MediaStore-id — dasselbe Format wie im Backup-Ledger. */
+    /**
+     * "i"/"v" + MediaStore-id — dasselbe Format wie im Backup-Ledger.
+     * Gelesen wird die Merkliste des Servers und Kontos, die gerade
+     * gelten; ohne Anmeldung gilt nichts als gesichert.
+     */
     fun ledgerKeys(context: Context): Set<String> {
-        val f = File(context.filesDir, "backup-ledger.txt")
-        return if (f.isFile) f.readLines().filter { it.isNotBlank() }.toSet() else emptySet()
+        val settings = SettingsStore(context)
+        return Merkliste.lesen(
+            Merkliste.datei(context.filesDir, settings.baseUrl, settings.lastUser),
+        )
     }
 
     /**

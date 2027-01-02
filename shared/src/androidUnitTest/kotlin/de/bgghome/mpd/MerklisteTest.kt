@@ -1,0 +1,83 @@
+package de.bgghome.mpd
+
+import de.bgghome.mpd.data.Merkliste
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+/*
+ * Die Merkliste haengt an Server und Konto (02.01.2027). Vorher galt nach
+ * einem Wechsel als gesichert, was auf dem neuen Server nie angekommen war.
+ */
+class MerklisteTest {
+
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val nas = "https://nas.example.org"
+
+    @Test fun jederServerUndJedesKontoHatSeineEigeneListe() {
+        val ordner = tmp.root
+        val anna = Merkliste.datei(ordner, nas, "anna")!!
+        Merkliste.eintragen(anna, "i1")
+        Merkliste.eintragen(anna, "v2")
+
+        assertEquals(setOf("i1", "v2"), Merkliste.lesen(Merkliste.datei(ordner, nas, "anna")))
+        // Anderes Konto, anderer Server: dort ist nichts gesichert.
+        assertEquals(emptySet<String>(), Merkliste.lesen(Merkliste.datei(ordner, nas, "bernd")))
+        assertEquals(
+            emptySet<String>(),
+            Merkliste.lesen(Merkliste.datei(ordner, "https://andere.example.org", "anna")),
+        )
+        // Zurueck zum ersten Konto: die Liste ist noch da.
+        assertEquals(setOf("i1", "v2"), Merkliste.lesen(Merkliste.datei(ordner, nas, "anna")))
+    }
+
+    @Test fun schraegstrichAmEndeIstDerselbeServer() {
+        assertEquals(Merkliste.dateiname(nas, "anna"), Merkliste.dateiname("$nas/", "anna"))
+        assertNotEquals(Merkliste.dateiname(nas, "anna"), Merkliste.dateiname(nas, "anna2"))
+        // Server und Konto duerfen nicht ineinanderlaufen.
+        assertNotEquals(Merkliste.dateiname("a", "bc"), Merkliste.dateiname("ab", "c"))
+    }
+
+    @Test fun ohneAnmeldungGiltNichtsAlsGesichert() {
+        File(tmp.root, Merkliste.ALT).writeText("i1\n")
+        assertNull(Merkliste.datei(tmp.root, null, "anna"))
+        assertNull(Merkliste.datei(tmp.root, nas, null))
+        assertNull(Merkliste.datei(tmp.root, "", "anna"))
+        assertEquals(emptySet<String>(), Merkliste.lesen(null))
+        // Die alte Datei bleibt liegen, bis eine Anmeldung sie uebernimmt.
+        assertTrue(File(tmp.root, Merkliste.ALT).isFile)
+    }
+
+    @Test fun alteListeGehtAnDieGeltendeAnmeldungUndNurAnDiese() {
+        val ordner = tmp.root
+        File(ordner, Merkliste.ALT).writeText("i1\ni2\n\n")
+
+        val anna = Merkliste.datei(ordner, nas, "anna")!!
+        assertEquals(setOf("i1", "i2"), Merkliste.lesen(anna))
+        assertFalse(File(ordner, Merkliste.ALT).exists())
+        // Wer danach kommt, erbt nichts.
+        assertEquals(emptySet<String>(), Merkliste.lesen(Merkliste.datei(ordner, nas, "bernd")))
+    }
+
+    @Test fun alteListeWirdAngehaengtWennEsDieNeueSchonGibt() {
+        val ordner = tmp.root
+        Merkliste.eintragen(Merkliste.datei(ordner, nas, "anna")!!, "i9")
+        File(ordner, Merkliste.ALT).writeText("i1\n")
+
+        assertEquals(setOf("i9", "i1"), Merkliste.lesen(Merkliste.datei(ordner, nas, "anna")))
+        assertFalse(File(ordner, Merkliste.ALT).exists())
+    }
+
+    @Test fun weitereFelderEinerZeileStoerenDenSchluesselNicht() {
+        val f = Merkliste.datei(tmp.root, nas, "anna")!!
+        f.writeText("i1|spaeter-mehr\n  \nv2\n")
+        assertEquals(setOf("i1", "v2"), Merkliste.lesen(f))
+    }
+}
