@@ -31,6 +31,11 @@ import de.bgghome.mpd.api.timelineWennGeaendert
 
 fun AppViewModel.kickUpload() {
     plattform.kickUpload()
+    beobachteUploadFehler()
+}
+
+/** Zwei Minuten lang nachsehen, ob der Hintergrundlauf einen Fehler meldet. */
+fun AppViewModel.beobachteUploadFehler() {
     uploadPollJob?.cancel()
     uploadPollJob = viewModelScope.launch {
         repeat(40) {

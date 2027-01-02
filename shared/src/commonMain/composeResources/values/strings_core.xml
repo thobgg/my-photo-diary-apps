@@ -124,6 +124,9 @@
     <string name="incoming_more">… und %1$d weitere</string>
     <string name="incoming_hint">Die Aufnahmen landen im Durchlauf deiner NAS — einsortieren kannst du sie später im Zeitstrahl.</string>
     <string name="incoming_transferring">  wird übertragen …</string>
+    <string name="incoming_preparing">  wird übernommen …</string>
+    <string name="incoming_unreadable">Die Datei ließ sich nicht lesen.</string>
+    <string name="incoming_rejected_hint"> (Format, Name oder Größe). Auf dem Gerät bleibt sie unangetastet.</string>
     <string name="incoming_save">Sichern</string>
     <string name="folders_title">Geräteordner in der Timeline</string>
     <string name="folders_intro">Aufnahmen aus diesen Ordnern stehen in der Timeline zwischen den Dateien der NAS. Was noch nicht gesichert ist, trägt eine durchgestrichene Wolke.</string>
@@ -333,6 +336,9 @@
     <string name="vm_err_invalid_server">Bitte eine gueltige Serveradresse angeben.</string>
     <string name="vm_err_tls_x">TLS-Fehler: %1$s</string>
     <string name="vm_cover_deleted_x">„%1$s“ war das Album-Cover — bitte ein neues Cover wählen.</string>
+    <string name="vm_queued_partial">%1$d von %2$d übernommen, werden im Hintergrund gesichert — %3$s</string>
+    <string name="vm_queued_one">Übernommen — wird im Hintergrund gesichert</string>
+    <string name="vm_queued_n">%1$d übernommen — werden im Hintergrund gesichert</string>
     <string name="vm_saved_partial">%1$d von %2$d gesichert — %3$s</string>
     <string name="vm_saved_one">Gesichert — liegt im Durchlauf</string>
     <string name="vm_saved_n">%1$d gesichert — liegen im Durchlauf</string>

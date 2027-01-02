@@ -105,7 +105,7 @@ fun IncomingDialog(
                     ) {
                         CircularProgressIndicator(Modifier.size(20.dp))
                         Text(
-                            stringResource(Res.string.incoming_transferring),
+                            stringResource(Res.string.incoming_preparing),
                             color = colors.muted, fontSize = 13.sp,
                         )
                     }

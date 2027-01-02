@@ -77,56 +77,62 @@ class AndroidAppViewModel(app: Application) : AppViewModel(AndroidPlattform(app)
      * Kamera-Backup: nackte Jahreszahl des Aufnahmezeitpunkts, Zielbestand
      * nach derselben Einstellung. „Reinkommen muss ohne jede Entscheidung
      * funktionieren" (CLAUDE.md).
+     *
+     * Seit 02.01.2027 laedt nicht mehr der Bildschirm hoch. Hier wird nur
+     * in den Eingang kopiert (solange Android den Zugriff auf die geteilte
+     * Datei gibt), den Upload macht der UploadWorker: er laeuft weiter,
+     * wenn die App zugeht, wartet auf Netz und nimmt bei belegtem Namen
+     * den Ausweichnamen (siehe [de.bgghome.mpd.data.Eingang]).
      */
     fun saveIncoming(context: android.content.Context) {
         val batch = incoming?.uris.orEmpty()
         if (batch.isEmpty() || incomingBusy) return
         incomingBusy = true
+        val app = context.applicationContext
         viewModelScope.launch {
-            val space = if (settings.backupPrivat) "personal" else "shared"
-            val suffix = settings.lastUser?.firstOrNull()?.lowercaseChar() ?: 'x'
-            var ok = 0
-            var firstError: String? = null
+            var angenommen = 0
+            var ohneOriginal = false
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val ordner = java.io.File(app.filesDir, de.bgghome.mpd.data.Eingang.ORDNER)
                 for (uri in batch) {
-                    val ext = de.bgghome.mpd.data.IncomingMedia.endung(context, uri)
-                    val tmp = java.io.File(context.cacheDir, "incoming.$ext")
+                    val (teil, fertig) = de.bgghome.mpd.data.Eingang.neu(
+                        ordner,
+                        de.bgghome.mpd.data.IncomingMedia.mediathekMs(app, uri),
+                        de.bgghome.mpd.data.IncomingMedia.istVideo(app, uri),
+                        de.bgghome.mpd.data.IncomingMedia.endung(app, uri),
+                    )
                     try {
-                        de.bgghome.mpd.data.Originalzugriff.oeffneOriginal(context, uri)?.use { input ->
-                            tmp.outputStream().use { input.copyTo(it) }
-                        } ?: continue
-                        // Name aus der Datei, die hochgeht (EXIF vor Mediathek).
-                        val (name, album) = de.bgghome.mpd.data.Uploadname.fuer(
-                            tmp,
-                            de.bgghome.mpd.data.IncomingMedia.istVideo(context, uri),
-                            ext,
-                            de.bgghome.mpd.data.IncomingMedia.mediathekMs(context, uri),
-                            suffix,
-                        )
-                        api.uploadFile(baseUrl, space, album, name, tmp)
-                        ok++
+                        val input = de.bgghome.mpd.data.Originalzugriff.oeffneOriginal(app, uri)
+                            ?: continue
+                        input.use { quelle -> teil.outputStream().use { quelle.copyTo(it) } }
+                        if (teil.length() > 0 && teil.renameTo(fertig)) angenommen++
                     } catch (e: de.bgghome.mpd.data.Originalzugriff.KeinOriginal) {
-                        // Vor IOException: lieber nicht sichern als mit
-                        // genulltem Aufnahmeort (02.01.2027).
-                        if (firstError == null) firstError = t(Res.string.backup_paused_no_original)
-                    } catch (e: MpdHttpException) {
-                        if (firstError == null) firstError = explain(e)
+                        // Lieber nicht sichern als mit genulltem Aufnahmeort.
+                        ohneOriginal = true
                     } catch (e: IOException) {
-                        if (firstError == null) firstError = serverUnreachable()
+                        // nicht lesbar: zaehlt als nicht angenommen
+                    } catch (e: SecurityException) {
+                        // Zugriff auf die geteilte Datei schon entzogen
                     } finally {
-                        tmp.delete()
+                        teil.delete()
                     }
                 }
             }
+            if (angenommen > 0) {
+                de.bgghome.mpd.data.UploadWorker.sichereEingang(app)
+                beobachteUploadFehler()
+            }
             incomingBusy = false
             incoming = null
+            val grund = if (ohneOriginal) t(Res.string.backup_paused_no_original)
+            else t(Res.string.incoming_unreadable)
             curateStatus = when {
-                firstError != null && ok == 0 -> firstError
-                firstError != null -> t(Res.string.vm_saved_partial, ok, batch.size, firstError)
-                ok == 1 -> t(Res.string.vm_saved_one)
-                else -> t(Res.string.vm_saved_n, ok)
+                angenommen == 0 -> grund
+                angenommen < batch.size ->
+                    t(Res.string.vm_queued_partial, angenommen, batch.size, grund)
+                angenommen == 1 -> t(Res.string.vm_queued_one)
+                else -> t(Res.string.vm_queued_n, angenommen)
             }
-            if (ok > 0) loadTimeline(refresh = true)
         }
     }
     /**

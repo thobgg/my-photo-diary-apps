@@ -48,6 +48,15 @@ class UploadWorker(
         val api = MpdApi(settings)
         var allDone = true
 
+        // Zuerst der Eingang: hereingereichte Dateien („Teilen mit MPD").
+        // Bei jedem Lauf und auch bei ausgeschaltetem Kamera-Backup: wer
+        // teilt, hat es verlangt.
+        backupLock.withLock {
+            if (uploadEingang(api, baseUrl, settings) { allDone = false } > 0) {
+                settings.backupLastRun = System.currentTimeMillis()
+            }
+        }
+
         // Ausdruecklich angeforderte Aufnahmen („jetzt sichern"). Sie
         // laufen auch dann, wenn das Kamera-Backup ausgeschaltet ist: der
         // Nutzer hat es gerade verlangt, das ist Auftrag genug.
@@ -141,6 +150,46 @@ class UploadWorker(
         }
         lastError = "Namenskollision nicht aufloesbar: $name"
         return UploadResult.SKIP
+    }
+
+    /**
+     * Den Eingang hochladen (siehe [Eingang]); liefert die Zahl der
+     * angekommenen Dateien.
+     *
+     * Derselbe Weg wie das Kamera-Backup: Name aus der Datei, bei belegtem
+     * Namen der Ausweichname, Netzfehler heisst spaeter noch einmal. Eine
+     * Datei verlaesst den Eingang erst, wenn der Server sie hat oder nie
+     * nehmen wird; alles andere bleibt liegen und wird beim naechsten
+     * Lauf wieder versucht.
+     */
+    private suspend fun uploadEingang(
+        api: MpdApi,
+        baseUrl: String,
+        settings: SettingsStore,
+        onRetry: () -> Unit,
+    ): Int {
+        val ordner = File(applicationContext.filesDir, Eingang.ORDNER)
+        Eingang.raeumeTeile(ordner, System.currentTimeMillis())
+        val wartend = Eingang.lesen(ordner)
+        if (wartend.isEmpty()) return 0
+        val space = if (settings.backupPrivat) "personal" else "shared"
+        val suffix = settings.lastUser?.firstOrNull()?.lowercaseChar() ?: 'x'
+        var angekommen = 0
+        var abgelehnt = 0
+        for (e in wartend) {
+            val (name, album) = Uploadname.fuer(e.datei, e.istVideo, e.ext, e.mediathekMs, suffix)
+            when (uploadWithSuffix(api, baseUrl, space, album, name, e.datei)) {
+                UploadResult.OK -> { e.datei.delete(); angekommen++ }
+                UploadResult.RETRY -> { onRetry(); return angekommen }
+                UploadResult.SKIP -> Unit
+                UploadResult.REJECTED -> { e.datei.delete(); abgelehnt++ }
+            }
+        }
+        if (abgelehnt > 0) {
+            lastError = Texte.plural(Res.plurals.backup_rejected_n, abgelehnt) +
+                Texte.t(Res.string.incoming_rejected_hint)
+        }
+        return angekommen
     }
 
     /**
@@ -367,6 +416,34 @@ class UploadWorker(
                             .putStringArray(KEY_IDS, keys.toTypedArray())
                             .build(),
                     )
+                    .setConstraints(
+                        Constraints.Builder()
+                            .setRequiredNetworkType(net(context))
+                            .build(),
+                    )
+                    .setBackoffCriteria(
+                        BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS,
+                    )
+                    .build(),
+            )
+        }
+
+        private const val EINGANG = "mpd-upload-eingang"
+
+        /**
+         * Den Eingang hochladen, sobald das Netz es erlaubt (dieselbe
+         * Einstellung „nur WLAN" wie das Kamera-Backup).
+         *
+         * Eigener Name und APPEND_OR_REPLACE statt [kick]: laeuft gerade
+         * ein Lauf, der den Eingang schon gelesen hat, soll danach noch
+         * einer kommen. KEEP wuerde diesen Auftrag verwerfen, und das eben
+         * Geteilte laege bis zum naechsten Stundenlauf.
+         */
+        fun sichereEingang(context: Context) {
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                EINGANG,
+                ExistingWorkPolicy.APPEND_OR_REPLACE,
+                OneTimeWorkRequestBuilder<UploadWorker>()
                     .setConstraints(
                         Constraints.Builder()
                             .setRequiredNetworkType(net(context))

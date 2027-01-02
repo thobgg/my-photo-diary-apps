@@ -124,6 +124,9 @@
     <string name="incoming_more">… and %1$d more</string>
     <string name="incoming_hint">The items go to the inbox on your NAS — you can sort them into albums later from the timeline.</string>
     <string name="incoming_transferring">  transferring …</string>
+    <string name="incoming_preparing">  taking over …</string>
+    <string name="incoming_unreadable">The file could not be read.</string>
+    <string name="incoming_rejected_hint"> (format, name or size). It stays untouched on the device.</string>
     <string name="incoming_save">Save</string>
     <string name="folders_title">Device folders in the timeline</string>
     <string name="folders_intro">Items from these folders appear in the timeline among the files on the NAS. Anything not yet backed up carries a crossed-out cloud.</string>
@@ -333,6 +336,9 @@
     <string name="vm_err_invalid_server">Please enter a valid server address.</string>
     <string name="vm_err_tls_x">TLS error: %1$s</string>
     <string name="vm_cover_deleted_x">“%1$s” was the album cover — please choose a new cover.</string>
+    <string name="vm_queued_partial">%1$d of %2$d taken over, backing up in the background — %3$s</string>
+    <string name="vm_queued_one">Taken over — backing up in the background</string>
+    <string name="vm_queued_n">%1$d taken over — backing up in the background</string>
     <string name="vm_saved_partial">%1$d of %2$d saved — %3$s</string>
     <string name="vm_saved_one">Saved — now in the inbox</string>
     <string name="vm_saved_n">%1$d saved — now in the inbox</string>
