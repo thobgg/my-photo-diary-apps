@@ -56,9 +56,10 @@ class BackupState(
         wifiOnly = !wifiOnly
         settings.backupWifiOnly = wifiOnly
         UploadWorker.ensurePeriodic(app, settings.backupEnabled)
-        // Ersetzen, nicht behalten: ein wartender Beobachter traegt sonst
-        // weiter die alte Netzbedingung mit sich herum.
-        UploadWorker.watchMedia(app, ersetzen = true)
+        // Ersetzen, nicht behalten: ein wartender Lauf traegt sonst weiter
+        // die alte Netzbedingung mit sich herum. (Der Beobachter selbst
+        // hat seit 02.01.2027 keine Netzbedingung mehr.)
+        UploadWorker.kick(app, ersetzen = true)
     }
 
     var buckets by mutableStateOf(settings.backupBuckets)

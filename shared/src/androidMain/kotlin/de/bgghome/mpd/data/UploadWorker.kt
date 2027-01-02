@@ -18,6 +18,7 @@ import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.sync.withLock
@@ -105,8 +106,9 @@ class UploadWorker(
             }
         }
 
-        // Den Beobachter erneut scharfstellen: ein Auftrag mit
-        // ContentUri-Ausloeser feuert genau einmal.
+        // Sicherheitsnetz: Der Beobachter stellt sich selbst wieder scharf
+        // (MedienBeobachter). Ist er trotzdem einmal weg, reiht ihn der
+        // naechste Lauf wieder ein; wartet er, tut KEEP nichts.
         if (settings.backupEnabled) watchMedia(applicationContext)
 
         return if (allDone) Result.success() else Result.retry()
@@ -425,7 +427,8 @@ class UploadWorker(
 
         private const val UNIQUE = "mpd-upload"
         private const val PERIODIC = "mpd-upload-periodic"
-        private const val WATCH = "mpd-upload-watch"
+        private const val WATCH = "mpd-media-watch"
+        private const val WATCH_ALT = "mpd-upload-watch"
 
         /** Schluessel der ausdruecklich angeforderten Aufnahmen. */
         internal const val KEY_IDS = "ids"
@@ -497,72 +500,100 @@ class UploadWorker(
             if (SettingsStore(context).backupWifiOnly) NetworkType.UNMETERED
             else NetworkType.CONNECTED
 
-        /** Sofort-Lauf (App-Start, Aktivierung, Einstellungs-Wechsel). */
-        fun kick(context: Context) {
+        private fun lauf(context: Context) =
+            OneTimeWorkRequestBuilder<UploadWorker>()
+                .setConstraints(
+                    Constraints.Builder()
+                        .setRequiredNetworkType(net(context))
+                        .build(),
+                )
+                .setBackoffCriteria(
+                    BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS,
+                )
+                .build()
+
+        /**
+         * Sofort-Lauf (App-Start, Aktivierung, Einstellungs-Wechsel).
+         *
+         * @param ersetzen true, wenn sich die Netz-Einstellung geaendert
+         *   hat: ein wartender oder laufender Lauf traegt sonst weiter die
+         *   ALTE Bedingung (WLAN/jedes Netz).
+         */
+        fun kick(context: Context, ersetzen: Boolean = false) {
             WorkManager.getInstance(context).enqueueUniqueWork(
                 UNIQUE,
-                ExistingWorkPolicy.KEEP,
-                OneTimeWorkRequestBuilder<UploadWorker>()
-                    .setConstraints(
-                        Constraints.Builder()
-                            .setRequiredNetworkType(net(context))
-                            .build(),
-                    )
-                    .setBackoffCriteria(
-                        BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS,
-                    )
-                    .build(),
+                if (ersetzen) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
+                lauf(context),
             )
         }
 
         /**
-         * Beobachter: laeuft, sobald im MediaStore ein Bild oder Video
-         * dazukommt — also Sekunden nach dem Ausloesen der Kamera.
-         *
-         * WARUM (07.09.2026): Bis hierher gab es nur den Stundenlauf und
-         * den Anstoss beim App-Start. Der Nutzer hatte ein Foto gemacht und
-         * gefragt, warum der Upload nicht laeuft; er lief, aber der
-         * naechste Termin war 59 Minuten spaeter. Gemessen an „reinkommen
-         * muss ohne jede Entscheidung funktionieren" ist eine Stunde zu
-         * lang — und die App zu oeffnen, damit ein Backup startet, ist
-         * genau so eine Entscheidung.
-         *
-         * ContentUri-Ausloeser sind der dafuer vorgesehene Weg: kein
-         * Dauerpollen, sondern eine Benachrichtigung des Systems. Sie
-         * gehen nur an OneTimeWorkRequest und feuern genau EINMAL —
-         * deshalb stellt doWork() den Beobachter am Ende neu scharf.
-         *
-         * Die beiden Verzoegerungen buendeln Serien: nach der letzten
-         * Aenderung 15 s warten, spaetestens aber nach 2 min laufen. Wer
-         * zwanzig Bilder hintereinander schiesst, loest damit einen Lauf
-         * aus und nicht zwanzig.
-         *
-         * Der Stundenlauf bleibt als Netz — fuer alles, was das System
-         * verschluckt, und fuer Aufnahmen, die vor dem Einschalten des
-         * Backups entstanden sind.
+         * Wartet schon ein Lauf, der noch nicht begonnen hat? Der liest die
+         * Mediathek erst, wenn er startet, und sieht die neue Aufnahme.
+         * Ein LAUFENDER hat sie vielleicht schon gelesen.
          */
+        internal fun wartetSchonEiner(zustaende: List<WorkInfo.State>): Boolean =
+            zustaende.any { it == WorkInfo.State.ENQUEUED || it == WorkInfo.State.BLOCKED }
+
         /**
-         * @param ersetzen true, wenn sich die Netz-Einstellung geaendert
-         *   hat: ein bereits wartender Beobachter traegt sonst weiter die
-         *   ALTE Bedingung (WLAN/jedes Netz) und wuerde beim naechsten
-         *   Foto nach der alten Regel laufen.
+         * Lauf nach einer neuen Aufnahme, angestossen vom [MedienBeobachter].
+         *
+         * Blockiert kurz (Abfrage der Auftragsliste); nur aus einem
+         * Hintergrund-Thread rufen.
+         *
+         * Wartet schon ein Lauf, kommt keiner dazu. Laeuft gerade einer,
+         * wird der neue ANGEHAENGT: er startet danach und sichert, was der
+         * laufende nicht mehr gesehen hat. KEEP wuerde die Aufnahme hier
+         * bis zum Stundenlauf liegen lassen.
          */
-        fun watchMedia(context: Context, ersetzen: Boolean = false) {
+        fun nachNeuerAufnahme(context: Context) {
             val wm = WorkManager.getInstance(context)
+            val zustaende = runCatching {
+                wm.getWorkInfosForUniqueWork(UNIQUE).get().map { it.state }
+            }.getOrDefault(emptyList())
+            if (wartetSchonEiner(zustaende)) return
+            wm.enqueueUniqueWork(UNIQUE, ExistingWorkPolicy.APPEND_OR_REPLACE, lauf(context))
+        }
+
+        /**
+         * Beobachter scharfstellen: Der [MedienBeobachter] laeuft, sobald im
+         * MediaStore ein Bild oder Video dazukommt, also Sekunden nach dem
+         * Ausloesen der Kamera, und stoesst dann einen Sicherungslauf an.
+         *
+         * Zwei Auftraege statt einem, wie bei Nextcloud (ContentObserverWork
+         * → AutoUploadWorker) und Immich (ContentObserverWorker →
+         * BackupWorker). Bis 02.01.2027 war der Beobachter selbst der
+         * Sicherungslauf. Am Emulator gesehen, was daraus folgte:
+         *  1. Er stellte sich nach dem ersten Lauf nicht wieder scharf
+         *     (KEEP aus dem laufenden Auftrag heraus tut nichts). Weitere
+         *     Aufnahmen holte erst der Stundenlauf.
+         *  2. Scheiterte der Lauf am Netz, wartete die Wiederholung nicht
+         *     30 Sekunden, sondern auf die NAECHSTE Aufnahme: der Auftrag
+         *     behielt seinen Mediathek-Ausloeser.
+         *
+         * Der Beobachter traegt deshalb nur den Ausloeser, keine
+         * Netzbedingung und keine Wiederholung; beides gehoert zum Lauf.
+         *
+         * @param ausDemBeobachter true nur aus [MedienBeobachter.doWork]:
+         *   dort laeuft der Auftrag noch, KEEP taete nichts. REPLACE wie
+         *   bei Nextcloud und Immich.
+         */
+        fun watchMedia(context: Context, ausDemBeobachter: Boolean = false) {
+            val wm = WorkManager.getInstance(context)
+            // Der Beobachter alter Bauart (bis 1.26.4) war ein UploadWorker.
+            wm.cancelUniqueWork(WATCH_ALT)
             if (!SettingsStore(context).backupEnabled) {
                 wm.cancelUniqueWork(WATCH)
                 return
             }
             wm.enqueueUniqueWork(
                 WATCH,
-                // KEEP: einen bereits wartenden Beobachter nicht bei jedem
-                // App-Start zuruecksetzen. Ist er gelaufen, ist er fertig
-                // und ein neuer wird angenommen.
-                if (ersetzen) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
-                OneTimeWorkRequestBuilder<UploadWorker>()
+                // KEEP: einen wartenden Beobachter nicht bei jedem App-Start
+                // und jedem Lauf zuruecksetzen.
+                if (ausDemBeobachter) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
+                OneTimeWorkRequestBuilder<MedienBeobachter>()
                     .setConstraints(
                         Constraints.Builder()
-                            .setRequiredNetworkType(net(context))
                             .addContentUriTrigger(
                                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true,
                             )
@@ -572,9 +603,6 @@ class UploadWorker(
                             .setTriggerContentUpdateDelay(15, TimeUnit.SECONDS)
                             .setTriggerContentMaxDelay(2, TimeUnit.MINUTES)
                             .build(),
-                    )
-                    .setBackoffCriteria(
-                        BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS,
                     )
                     .build(),
             )
