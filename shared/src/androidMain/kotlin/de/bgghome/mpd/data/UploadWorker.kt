@@ -3,13 +3,18 @@ package de.bgghome.mpd.data
 import de.bgghome.mpd.shared.res.*
 import de.bgghome.mpd.state.Texte
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.ServiceInfo
+import android.os.Build
 import android.provider.MediaStore
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
@@ -17,6 +22,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.sync.withLock
 import de.bgghome.mpd.api.MpdApi
+import de.bgghome.mpd.shared.R
 import java.io.File
 import java.util.concurrent.TimeUnit
 import de.bgghome.mpd.sichereJetzt
@@ -106,6 +112,53 @@ class UploadWorker(
         return if (allDone) Result.success() else Result.retry()
     }
 
+    /** Der Lauf ist schon als Vordergrundarbeit angemeldet. */
+    private var imVordergrund = false
+
+    /**
+     * Vor einer grossen Datei: den Lauf als Vordergrundarbeit anmelden
+     * (UPLOAD.md C1). Ohne das beendet Android einen Hintergrundlauf nach
+     * etwa zehn Minuten; ein langes Video ueber ein langsames Netz kam so
+     * nie an. Mit der Meldung darf der Lauf weiterarbeiten (Diensttyp
+     * dataSync, ab Android 15 hoechstens sechs Stunden am Tag).
+     *
+     * Ab Android 12 darf eine App, die nicht sichtbar ist, meist keine
+     * Vordergrundarbeit beginnen. Dann geht es ohne weiter: Der Server
+     * behaelt, was ankommt, und der naechste Lauf setzt fort ([Hochlader]).
+     * Beides zusammen ist die Loesung, keines allein.
+     */
+    private suspend fun meldeGrosseDatei(groesse: Long) {
+        if (imVordergrund || groesse < VORDERGRUND_AB) return
+        try {
+            val manager = applicationContext.getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_BACKUP,
+                    Texte.t(Res.string.notify_ch_backup),
+                    NotificationManager.IMPORTANCE_LOW,   // ohne Ton
+                ).apply { description = Texte.t(Res.string.notify_ch_backup_desc) },
+            )
+            val meldung = androidx.core.app.NotificationCompat.Builder(applicationContext, CHANNEL_BACKUP)
+                .setSmallIcon(R.drawable.ic_launcher_monochrome)
+                .setContentTitle(Texte.t(Res.string.backup_running_title))
+                .setContentText(Texte.t(Res.string.backup_running_text))
+                .setOngoing(true)
+                .setProgress(0, 0, true)
+                .build()
+            setForeground(
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ForegroundInfo(NOTIFY_ID_BACKUP, meldung, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+                } else ForegroundInfo(NOTIFY_ID_BACKUP, meldung),
+            )
+            imVordergrund = true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // ForegroundServiceStartNotAllowedException (App nicht sichtbar)
+            // oder das Tagesbudget ist verbraucht: ohne Meldung weiter.
+        }
+    }
+
     /**
      * Den Eingang hochladen (siehe [Eingang]); liefert die Zahl der
      * angekommenen Dateien.
@@ -138,6 +191,7 @@ class UploadWorker(
             } catch (ex: java.io.IOException) {
                 continue
             }
+            meldeGrosseDatei(e.datei.length())
             when (val r = hochlader.sichere(space, album, name, e.datei, sha256)) {
                 is Hochlader.Ergebnis.Gesichert -> { e.datei.delete(); angekommen++ }
                 Hochlader.Ergebnis.NetzWeg -> { onRetry(); return angekommen }
@@ -285,6 +339,7 @@ class UploadWorker(
                         // Name erst jetzt, aus der Datei, die hochgeht.
                         val (remoteName, album) =
                             Uploadname.fuer(tmp, isVideo, ext, takenMs, suffix)
+                        meldeGrosseDatei(tmp.length())
                         when (val r = hochlader.sichere(space, album, remoteName, tmp, sha256)) {
                             is Hochlader.Ergebnis.Gesichert -> {
                                 // Mit Pruefsumme und Servername nur, wenn
@@ -330,6 +385,12 @@ class UploadWorker(
     companion object {
         /** Letzter Upload-Fehlertext — die UI liest ihn beim Refresh. */
         @Volatile var lastError: String? = null
+
+        /** Ab dieser Groesse meldet sich der Lauf als Vordergrundarbeit an
+         *  (Videos; ein Foto ist in Sekunden oben und braucht keine Meldung). */
+        internal const val VORDERGRUND_AB = 64L * 1024 * 1024
+        private const val CHANNEL_BACKUP = "backup"
+        private const val NOTIFY_ID_BACKUP = 4711
 
         /** Dauerhaft abgelehnte Aufnahmen, „<schluessel>|<dateiname>" je
          *  Zeile, je Server und Konto (Merkliste mit diesem Vornamen). */

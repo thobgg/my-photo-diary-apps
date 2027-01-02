@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Geraeteordner-Backup (DCIM/Camera): nur LESEN der Mediathek -->
@@ -13,6 +14,11 @@
     <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
     <!-- Memories-Morgengruss & Co. (Android 13+: Laufzeitabfrage) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Sicherung grosser Dateien (Videos) als Vordergrundarbeit, damit
+         Android den Lauf nicht nach zehn Minuten beendet (UploadWorker) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
     <application
         android:allowBackup="true"
@@ -100,5 +106,12 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
-        </application>
+        <!-- Der Vordergrunddienst von WorkManager braucht ab Ziel-SDK 34
+             einen Typ; hier ergaenzt, der Rest kommt aus der Bibliothek. -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+
+    </application>
 </manifest>

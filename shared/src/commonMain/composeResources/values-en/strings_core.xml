@@ -29,6 +29,10 @@
     <string name="notify_ch_alerts_desc">Warnings from your NAS services (access alerts etc.)</string>
     <string name="notify_ch_news">News</string>
     <string name="notify_ch_news_desc">What’s new in the family album — uploads and curation reports</string>
+    <string name="notify_ch_backup">Backup</string>
+    <string name="notify_ch_backup_desc">Shown while a large file is being backed up</string>
+    <string name="backup_running_title">Backing up a large file</string>
+    <string name="backup_running_text">The backup keeps running even when the app is closed.</string>
     <plurals name="notify_group_n">
         <item quantity="one">One new message</item>
         <item quantity="other">%1$d new messages</item>

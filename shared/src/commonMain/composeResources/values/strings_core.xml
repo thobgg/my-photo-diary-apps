@@ -29,6 +29,10 @@
     <string name="notify_ch_alerts_desc">Warnungen deiner NAS-Dienste (Zugriffs-Alarme u. ä.)</string>
     <string name="notify_ch_news">Neuigkeiten</string>
     <string name="notify_ch_news_desc">Neues aus dem Familienalbum — Uploads und Kuratier-Berichte</string>
+    <string name="notify_ch_backup">Sicherung</string>
+    <string name="notify_ch_backup_desc">Zeigt an, wenn eine große Datei gesichert wird</string>
+    <string name="backup_running_title">Große Datei wird gesichert</string>
+    <string name="backup_running_text">Die Sicherung läuft weiter, auch wenn die App geschlossen ist.</string>
     <plurals name="notify_group_n">
         <item quantity="one">Eine neue Meldung</item>
         <item quantity="other">%1$d neue Meldungen</item>
