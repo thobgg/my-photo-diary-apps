@@ -89,15 +89,20 @@ class AndroidAppViewModel(app: Application) : AppViewModel(AndroidPlattform(app)
             var firstError: String? = null
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 for (uri in batch) {
-                    val (name, album) = de.bgghome.mpd.data.IncomingMedia
-                        .remoteName(context, uri, suffix)
-                    val tmp = java.io.File(
-                        context.cacheDir, "incoming.${name.substringAfterLast('.', "jpg")}",
-                    )
+                    val ext = de.bgghome.mpd.data.IncomingMedia.endung(context, uri)
+                    val tmp = java.io.File(context.cacheDir, "incoming.$ext")
                     try {
                         de.bgghome.mpd.data.Originalzugriff.oeffneOriginal(context, uri)?.use { input ->
                             tmp.outputStream().use { input.copyTo(it) }
                         } ?: continue
+                        // Name aus der Datei, die hochgeht (EXIF vor Mediathek).
+                        val (name, album) = de.bgghome.mpd.data.Uploadname.fuer(
+                            tmp,
+                            de.bgghome.mpd.data.IncomingMedia.istVideo(context, uri),
+                            ext,
+                            de.bgghome.mpd.data.IncomingMedia.mediathekMs(context, uri),
+                            suffix,
+                        )
                         api.uploadFile(baseUrl, space, album, name, tmp)
                         ok++
                     } catch (e: de.bgghome.mpd.data.Originalzugriff.KeinOriginal) {

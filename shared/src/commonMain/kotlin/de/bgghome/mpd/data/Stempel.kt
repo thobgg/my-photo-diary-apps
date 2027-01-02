@@ -46,6 +46,45 @@ internal object Stempel {
         if (iso.length < 19) iso
         else iso.substring(0, 10) + "_" + iso.substring(11, 19).replace(':', '-')
 
+    private val EXIF_ZEIT = Regex("""^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})""")
+
+    /**
+     * EXIF-Aufnahmezeit (`DateTimeOriginal`, `2026:06:21 11:24:30`) →
+     * `2026-06-21_11-24-30`. Das ist die Ortszeit der Aufnahme, wie die
+     * Kamera sie geschrieben hat, ohne Umrechnung.
+     *
+     * null, wenn das Feld fehlt oder kein Datum ist: Kameras mit
+     * ungestellter Uhr schreiben `0000:00:00 00:00:00`, manche Programme
+     * Leerzeichen. Lieber die Mediathek fragen als so einen Namen bilden.
+     */
+    fun ausExif(wert: String?): String? {
+        val m = EXIF_ZEIT.find(wert?.trim() ?: return null) ?: return null
+        val (jahr, monat, tag, stunde, minute, sekunde) = m.destructured
+        val zeit = try {
+            LocalDateTime.of(
+                jahr.toInt(), monat.toInt(), tag.toInt(),
+                stunde.toInt(), minute.toInt(), sekunde.toInt(),
+            )
+        } catch (_: java.time.DateTimeException) {
+            return null
+        }
+        if (zeit.year < 1970) return null
+        return "$jahr-$monat-${tag}_$stunde-$minute-$sekunde"
+    }
+
+    /**
+     * Der Vorname der Server-Datei beim Hochladen: aus dem EXIF DIESER
+     * Datei; erst wenn dort keine Aufnahmezeit steht, aus der Mediathek.
+     *
+     * Bis 1.26.4 kam der Name immer aus der Mediathek, umgerechnet in die
+     * Zeitzone, die das Geraet BEIM HOCHLADEN hatte. Der Server liest das
+     * Datum zuerst aus dem Namen: ein Foto aus einer anderen Zeitzone, zu
+     * Hause gesichert, lag dauerhaft zur falschen Stunde und im Zweifel
+     * am falschen Tag oder im falschen Jahresordner (UPLOAD.md, B3).
+     */
+    fun upload(exifZeit: String?, mediathekMs: Long): String =
+        ausExif(exifZeit) ?: datei(mediathekMs)
+
     /** Der Durchlauf-Ordner zu einem Stempel: die nackte Jahreszahl. */
     fun jahr(stempel: String): String = stempel.take(4)
 }

@@ -43,4 +43,38 @@ class StempelTest {
         // Lieber kein Treffer als ein zufaelliger.
         assertEquals("2026-06-21", Stempel.vonIso("2026-06-21"))
     }
+
+    // -- Name aus dem EXIF der Datei (02.01.2027) ---------------------------
+
+    @Test fun exifZeitWirdOhneUmrechnungZumDateinamen() {
+        // Ortszeit der Aufnahme, egal in welcher Zone das Geraet gerade ist.
+        assertEquals("2026-06-21_11-24-30", Stempel.ausExif("2026:06:21 11:24:30"))
+        assertEquals("2026-01-05_00-07-09", Stempel.ausExif("2026:01:05 00:07:09"))
+        // Manche Kameras haengen ein Nullbyte oder Leerzeichen an.
+        assertEquals("2026-06-21_11-24-30", Stempel.ausExif(" 2026:06:21 11:24:30\u0000"))
+    }
+
+    @Test fun unbrauchbareExifZeitGiltAlsFehlend() {
+        assertEquals(null, Stempel.ausExif(null))
+        assertEquals(null, Stempel.ausExif(""))
+        assertEquals(null, Stempel.ausExif("                   "))
+        assertEquals(null, Stempel.ausExif("0000:00:00 00:00:00")) // Uhr nie gestellt
+        assertEquals(null, Stempel.ausExif("2026:13:45 11:24:30")) // kein Datum
+        assertEquals(null, Stempel.ausExif("2026:02:30 11:24:30")) // 30. Februar
+        assertEquals(null, Stempel.ausExif("2026:06:21 25:00:00"))
+        assertEquals(null, Stempel.ausExif("2026-06-21 11:24:30")) // nicht das EXIF-Format
+        assertEquals(null, Stempel.ausExif("1969:12:31 23:59:59"))
+    }
+
+    @Test fun uploadNameKommtAusDemExifUndNurErsatzweiseAusDerMediathek() {
+        // Mediathek sagt 11:24 in der Zone des Geraets; das EXIF sagt 18:24
+        // (aufgenommen sieben Zonen weiter oestlich). Es gilt das EXIF.
+        val mediathek = ms(2026, 6, 21, 11, 24, 30)
+        assertEquals("2026-06-21_18-24-30", Stempel.upload("2026:06:21 18:24:30", mediathek))
+        // Ueber Mitternacht: anderer Tag als die Mediathek behauptet.
+        assertEquals("2026-06-22_01-24-30", Stempel.upload("2026:06:22 01:24:30", mediathek))
+        // Ohne brauchbares EXIF bleibt es beim bisherigen Weg.
+        assertEquals(Stempel.datei(mediathek), Stempel.upload(null, mediathek))
+        assertEquals(Stempel.datei(mediathek), Stempel.upload("0000:00:00 00:00:00", mediathek))
+    }
 }

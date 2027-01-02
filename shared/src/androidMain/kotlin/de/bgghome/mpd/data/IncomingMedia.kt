@@ -67,15 +67,19 @@ object IncomingMedia {
         return uri.lastPathSegment?.substringAfterLast('/') ?: "geteilt"
     }
 
+    /** Dateiendung einer hereingereichten Datei, kleingeschrieben. */
+    fun endung(context: Context, uri: Uri): String =
+        displayName(context, uri).substringAfterLast('.', "jpg").lowercase()
+
+    fun istVideo(context: Context, uri: Uri): Boolean =
+        context.contentResolver.getType(uri)?.startsWith("video/") == true
+
     /**
-     * Zielname auf dem Server, nach derselben Regel wie das Kamera-Backup:
-     * `2026-09-06_14-30-22-<kuerzel>.<ext>`. Der Aufnahmezeitpunkt kommt
-     * aus dem MediaStore, sonst aus der Uhr — eine hereingereichte Datei
-     * muss keinen tragen.
+     * Aufnahmezeitpunkt laut Mediathek (ms), sonst die Ablagezeit, sonst
+     * jetzt: eine hereingereichte Datei muss keinen tragen. Nur der
+     * Rueckfall; zuerst gilt das EXIF der Datei ([Uploadname]).
      */
-    fun remoteName(context: Context, uri: Uri, suffix: Char): Pair<String, String> {
-        val name = displayName(context, uri)
-        val ext = name.substringAfterLast('.', "jpg").lowercase()
+    fun mediathekMs(context: Context, uri: Uri): Long {
         var takenMs = 0L
         runCatching {
             context.contentResolver.query(
@@ -91,9 +95,7 @@ object IncomingMedia {
                 }
             }
         }
-        if (takenMs <= 0) takenMs = System.currentTimeMillis()
-        val stamp = Stempel.datei(takenMs)
-        return "$stamp-$suffix.$ext" to Stempel.jahr(stamp)
+        return if (takenMs > 0) takenMs else System.currentTimeMillis()
     }
 
     @Suppress("DEPRECATION")

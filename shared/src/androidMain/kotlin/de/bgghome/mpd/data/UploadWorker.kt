@@ -248,9 +248,6 @@ class UploadWorker(
                         .takeIf { it > 0 } ?: c.getLong(addedCol) * 1000
                     val displayName = c.getString(nameCol) ?: "media"
                     val ext = displayName.substringAfterLast('.', "jpg").lowercase()
-                    val stamp = Stempel.datei(takenMs)
-                    val remoteName = "$stamp-$suffix.$ext"
-                    val album = Stempel.jahr(stamp)
 
                     // In eine Temp-Datei ziehen (Upload braucht Laenge/Retry)
                     val tmp = File(applicationContext.cacheDir, "backup-tmp.$ext")
@@ -270,6 +267,9 @@ class UploadWorker(
                         } catch (e: java.io.FileNotFoundException) {
                             continue // seit der Abfrage vom Geraet verschwunden
                         }
+                        // Name erst jetzt, aus der Datei, die hochgeht.
+                        val (remoteName, album) =
+                            Uploadname.fuer(tmp, isVideo, ext, takenMs, suffix)
                         when (uploadWithSuffix(api, baseUrl, space, album, remoteName, tmp)) {
                             UploadResult.OK -> {
                                 ledger.add(key)
